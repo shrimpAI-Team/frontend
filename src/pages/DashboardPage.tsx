@@ -13,7 +13,7 @@ interface OutletContextType {
 
 export default function DashboardPage() {
   const { openAnalysisModal } = useOutletContext<OutletContextType>();
-  const { t, lang } = useI18nStore();
+  const { t } = useI18nStore();
   const [currentSlideIndex, setCurrentSlideIndex] = useState(0);
   const [isPaused, setIsPaused] = useState(false);
 
@@ -22,10 +22,6 @@ export default function DashboardPage() {
       id: "vannamei",
       name: t("the_chan_trang"),
       scientificName: "Litopenaeus vannamei",
-      confidence: "96.8%",
-      statusBadge: t("identifiedStatus"),
-      specimenBadge: lang === "vi" ? "Giống nuôi chủ lực" : "Primary Commercial Breed",
-      size: lang === "vi" ? "Size: 30 con/kg • Đạt chuẩn" : "Size: 30 pcs/kg • Standard",
       image: shrimpHeroScannerImg,
       thumb: shrimpSampleImg,
       icon: "🦐",
@@ -34,10 +30,6 @@ export default function DashboardPage() {
       id: "monodon",
       name: t("tom_su"),
       scientificName: "Penaeus monodon",
-      confidence: "98.4%",
-      statusBadge: t("identifiedStatus"),
-      specimenBadge: lang === "vi" ? "Tôm xuất khẩu giá trị cao" : "High-Value Export Species",
-      size: lang === "vi" ? "Size: 15 con/kg • Vân vằn rõ" : "Size: 15 pcs/kg • Clear stripes",
       image: shrimpBlackTigerImg,
       thumb: shrimpBlackTigerImg,
       icon: "🐅",
@@ -46,10 +38,6 @@ export default function DashboardPage() {
       id: "rosenbergii",
       name: t("tom_cang_xanh"),
       scientificName: "Macrobrachium rosenbergii",
-      confidence: "97.5%",
-      statusBadge: t("identifiedStatus"),
-      specimenBadge: lang === "vi" ? "Đặc sản nước ngọt" : "Freshwater Specialty",
-      size: lang === "vi" ? "Size: 10 con/kg • Càng xanh bóng" : "Size: 10 pcs/kg • Vibrant claws",
       image: shrimpGiantPrawnImg,
       thumb: shrimpGiantPrawnImg,
       icon: "🦞",
@@ -171,7 +159,6 @@ return (
                         <span className="text-cyan-300 font-bold">{currentSlide.scientificName}</span>
                       </div>
                       <div className="flex items-center gap-2 text-[11px] text-slate-400">
-                        <span>{currentSlide.size}</span>
                         <span className="text-cyan-400 font-bold">
                           {currentSlideIndex + 1}/{heroShrimpSlides.length}
                         </span>
@@ -187,7 +174,7 @@ return (
                           (prev) => (prev - 1 + heroShrimpSlides.length) % heroShrimpSlides.length
                         );
                       }}
-                      aria-label="Giống tôm trước"
+                      aria-label={t("previousShrimpSample")}
                       className="absolute left-3 top-1/2 -translate-y-1/2 z-30 grid h-8 w-8 place-items-center rounded-full bg-slate-950/60 text-white backdrop-blur-md hover:bg-cyan-600 hover:scale-110 transition shadow-lg cursor-pointer"
                     >
                       <svg className="h-4 w-4 fill-none stroke-current stroke-2" viewBox="0 0 24 24">
@@ -200,7 +187,7 @@ return (
                         e.stopPropagation();
                         setCurrentSlideIndex((prev) => (prev + 1) % heroShrimpSlides.length);
                       }}
-                      aria-label="Giống tôm tiếp theo"
+                      aria-label={t("nextShrimpSample")}
                       className="absolute right-3 top-1/2 -translate-y-1/2 z-30 grid h-8 w-8 place-items-center rounded-full bg-slate-950/60 text-white backdrop-blur-md hover:bg-cyan-600 hover:scale-110 transition shadow-lg cursor-pointer"
                     >
                       <svg className="h-4 w-4 fill-none stroke-current stroke-2" viewBox="0 0 24 24">
@@ -222,14 +209,11 @@ return (
                           {t("resultTitle")}
                         </p>
                         <span className="rounded-full bg-emerald-100 dark:bg-emerald-950/60 px-1.5 py-0.2 text-[9px] font-bold text-emerald-700 dark:text-emerald-400">
-                          {currentSlide.statusBadge}
+                          {t("scannerCardActive")}
                         </span>
                       </div>
                       <p className="text-xs font-black text-slate-900 dark:text-white">
                         {currentSlide.name}
-                      </p>
-                      <p className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400">
-                        {t("confidence")} {currentSlide.confidence}
                       </p>
                     </div>
                   </div>
@@ -478,7 +462,7 @@ return (
                         {t("resultTitle")}
                       </span>
                       <span className="rounded-full bg-emerald-100 dark:bg-emerald-950/60 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-400">
-                        {t("identifiedStatus")}
+                        {t("scannerCardActive")}
                       </span>
                     </div>
                     <h3 className="text-xl font-black text-slate-900 dark:text-white">
@@ -488,51 +472,6 @@ return (
                       (Litopenaeus vannamei)
                     </p>
 
-                    <div className="pt-2">
-                      <div className="flex justify-between text-xs font-bold mb-1">
-                        <span className="text-slate-600 dark:text-slate-300">{t("confidence")}</span>
-                        <span className="text-emerald-600 dark:text-emerald-400">96.8%</span>
-                      </div>
-                      <div className="h-2 w-full rounded-full bg-slate-100 dark:bg-slate-800 overflow-hidden">
-                        <div
-                          className="h-full rounded-full bg-emerald-500 transition-all duration-1000"
-                          style={{ width: '96.8%' }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="mt-6 pt-5 border-t border-slate-100 dark:border-slate-800 space-y-2">
-                  <p className="text-xs font-bold text-slate-700 dark:text-slate-300">{t("analysisInfo")}</p>
-                  <div className="grid grid-cols-2 gap-2 text-xs">
-                    <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-                      <span>🦐</span> {t("shrimpSpecies")}
-                    </div>
-                    <div className="font-semibold text-slate-800 dark:text-slate-200 text-right">
-                      {t("the_chan_trang")}
-                    </div>
-
-                    <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-                      <span>🎯</span> {t("confidence")}
-                    </div>
-                    <div className="font-semibold text-slate-800 dark:text-slate-200 text-right">
-                      96.8%
-                    </div>
-
-                    <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-                      <span>⏱️</span> {t("analysisTime")}
-                    </div>
-                    <div className="font-semibold text-slate-800 dark:text-slate-200 text-right">
-                      {t("demoSampleTime")}
-                    </div>
-
-                    <div className="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
-                      <span>📐</span> {t("imageSize")}
-                    </div>
-                    <div className="font-semibold text-slate-800 dark:text-slate-200 text-right">
-                      1024 x 768 px
-                    </div>
                   </div>
                 </div>
 
@@ -659,14 +598,6 @@ return (
                 {/* Center target boundary */}
                 <div className="absolute inset-6 rounded-xl border border-cyan-400/50 border-dashed pointer-events-none group-hover:border-cyan-300 transition-colors" />
 
-                {/* AI Telemetry Badge */}
-                <div className="absolute bottom-3 inset-x-3 flex items-center justify-between rounded-xl bg-slate-950/85 backdrop-blur-md px-3 py-1.5 border border-cyan-500/30 text-[10px] text-cyan-300 font-mono">
-                  <span className="flex items-center gap-1.5">
-                    <span className="h-1.5 w-1.5 rounded-full bg-cyan-400 animate-pulse" />
-                    Deep Feature Extraction
-                  </span>
-                  <span className="font-bold text-white">0.24s</span>
-                </div>
               </div>
 
               <div className="mt-5 space-y-1.5">
@@ -721,20 +652,13 @@ return (
                       clipRule="evenodd"
                     />
                   </svg>
-                  {t("identifiedStatus")}
+                  {t("scannerCardActive")}
                 </div>
 
                 {/* Floating Bottom Card */}
                 <div className="absolute bottom-3 inset-x-3 rounded-xl bg-white/95 dark:bg-slate-900/95 backdrop-blur-md p-2.5 border border-emerald-200/90 dark:border-slate-800 shadow-md">
                   <div className="flex items-center justify-between text-xs font-bold text-slate-800 dark:text-slate-200">
                     <span>{t("the_chan_trang")}</span>
-                    <span className="text-emerald-600 dark:text-emerald-400 font-extrabold">96.8%</span>
-                  </div>
-                  <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400"
-                      style={{ width: '96.8%' }}
-                    />
                   </div>
                 </div>
               </div>

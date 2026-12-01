@@ -1,11 +1,17 @@
 import { api } from "../lib/api";
 
+export interface ChatAnalysisAttachment {
+  id: string;
+  imageUrl: string;
+}
+
 export interface ChatMessageItem {
   id: string;
   chatSessionId: string;
   role: "user" | "assistant" | "system";
   content: string;
   createdAt: string;
+  analysis?: ChatAnalysisAttachment | null;
 }
 
 export interface ChatSessionItem {
@@ -43,8 +49,16 @@ export const chatApi = {
     return res.data;
   },
 
-  sendMessage: async (sessionId: string, content: string): Promise<ChatMessageItem> => {
-    const res = await api.post<ChatMessageItem>(`/chat/sessions/${sessionId}/messages`, { content });
+  sendMessage: async (sessionId: string, content: string, analysisId?: string, images: File[] = []): Promise<ChatMessageItem> => {
+    let body: FormData | { content: string; analysisId?: string } = { content, analysisId };
+    if (images.length) {
+      const form = new FormData();
+      form.append("content", content);
+      if (analysisId) form.append("analysisId", analysisId);
+      for (const image of images) form.append("image", image);
+      body = form;
+    }
+    const res = await api.post<ChatMessageItem>(`/chat/sessions/${sessionId}/messages`, body);
     return res.data;
   },
 };

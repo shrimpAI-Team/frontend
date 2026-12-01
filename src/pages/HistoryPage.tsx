@@ -210,7 +210,7 @@ export default function HistoryPage() {
         <div>
           <div className="inline-flex items-center gap-2 rounded-full bg-cyan-100/80 dark:bg-cyan-900/60 px-3 py-1 text-xs font-bold text-cyan-800 dark:text-cyan-300 backdrop-blur mb-2">
             <span className="h-2 w-2 rounded-full bg-cyan-500 animate-pulse" />
-            <span>● {t("history")} Vision AI</span>
+            <span>{t("history")}</span>
           </div>
           <h1 className="text-3xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-4xl">
             {t("historyPageTitle")}

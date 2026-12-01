@@ -17,19 +17,16 @@ export default function AboutPage() {
     {
       name: t("the_chan_trang"),
       scientificName: "Litopenaeus vannamei",
-      confidence: "96.8%",
       image: shrimpHeroScannerImg,
     },
     {
       name: t("tom_su"),
       scientificName: "Penaeus monodon",
-      confidence: "98.4%",
       image: shrimpBlackTigerImg,
     },
     {
       name: t("tom_cang_xanh"),
       scientificName: "Macrobrachium rosenbergii",
-      confidence: "97.5%",
       image: shrimpGiantPrawnImg,
     },
   ];
@@ -96,29 +93,21 @@ export default function AboutPage() {
       name: t("crit1Name"),
       detail: t("crit1Detail"),
       status: t("crit1Status"),
-      confidence: "96.8%",
-      badgeColor: "bg-cyan-50 dark:bg-cyan-950/60 text-cyan-700 dark:text-cyan-300 border-cyan-200 dark:border-cyan-800",
     },
     {
       name: t("crit2Name"),
       detail: t("crit2Detail"),
       status: t("crit2Status"),
-      confidence: "95.2%",
-      badgeColor: "bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300 border-teal-200 dark:border-teal-800",
     },
     {
       name: t("crit3Name"),
       detail: t("crit3Detail"),
       status: t("crit3Status"),
-      confidence: "94.5%",
-      badgeColor: "bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border-blue-200 dark:border-blue-800",
     },
     {
       name: t("crit5Name"),
       detail: t("crit5Detail"),
       status: t("crit5Status"),
-      confidence: t("crit5Conf"),
-      badgeColor: "bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-800",
     },
   ];
 
@@ -274,7 +263,6 @@ export default function AboutPage() {
                   <span className="text-cyan-300">
                     {t("scannerTarget")}: {aboutScannerSlides[currentSlideIndex].name}
                   </span>
-                  <span className="text-emerald-400 font-bold">Conf: {aboutScannerSlides[currentSlideIndex].confidence}</span>
                 </div>
               </div>
 
@@ -371,9 +359,6 @@ export default function AboutPage() {
               >
                 <div className="flex items-center justify-between">
                   <h4 className="text-sm font-bold text-slate-900 dark:text-white">{c.name}</h4>
-                  <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold border ${c.badgeColor}`}>
-                    {c.confidence}
-                  </span>
                 </div>
                 <p className="text-xs text-slate-500 dark:text-slate-400 leading-relaxed">{c.detail}</p>
                 <div className="text-[11px] font-semibold text-slate-400 dark:text-slate-500">
@@ -398,9 +383,6 @@ export default function AboutPage() {
                   <div>
                     <h5 className="text-xs font-bold text-slate-900 dark:text-white">{t("the_chan_trang")}</h5>
                     <p className="text-[11px] italic text-slate-500 dark:text-slate-400">L. vannamei</p>
-                    <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
-                      {t("confidence")}: 96.8%
-                    </span>
                   </div>
                 </div>
               </div>

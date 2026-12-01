@@ -1,9 +1,11 @@
 import { useState, useEffect, useRef } from "react";
+import { useLocation } from "react-router-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { chatApi, type ChatSessionItem, type ChatMessageItem } from "../api/chat.api";
-import { apiError } from "../lib/api";
+import { chatApi, type ChatAnalysisAttachment, type ChatSessionItem, type ChatMessageItem } from "../api/chat.api";
+import { apiError, getApiBaseUrl } from "../lib/api";
 import { Spinner } from "../components/ui/Spinner";
+import { CameraCaptureDialog } from "../components/ui/CameraCaptureDialog";
 import logoImg from "../assets/Logo.png";
 import { useI18nStore } from "../store/i18n.store";
 
@@ -40,12 +42,33 @@ const QUICK_CHIPS = [
   "Cách ủ men EM tỏi",
 ];
 
+type ChatAttachment = ChatAnalysisAttachment | { file: File; imageUrl: string };
+type DisplayMessage = ChatMessageItem & { uploadedImageUrls?: string[] };
+const CHAT_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const MAX_CHAT_IMAGE_BYTES = 10 * 1024 * 1024;
+const MAX_CHAT_IMAGES = 5;
+
 export default function ChatPage() {
+  const location = useLocation();
+  const initialQuery = typeof location.state?.initialQuery === "string" ? location.state.initialQuery : "";
+  const analysis = location.state?.analysis;
+  const initialAnalysis = typeof analysis?.id === "string" &&
+    typeof analysis?.imageUrl === "string" && analysis.imageUrl.startsWith("/shrimp-analysis/image/")
+    ? { id: analysis.id, imageUrl: analysis.imageUrl } : undefined;
+  return <ChatRoom key={location.key} initialQuery={initialQuery} initialAnalysis={initialAnalysis} />;
+}
+
+function ChatRoom({ initialQuery, initialAnalysis }: {
+  initialQuery: string;
+  initialAnalysis?: ChatAnalysisAttachment;
+}) {
   const { t } = useI18nStore();
   const [sessions, setSessions] = useState<ChatSessionItem[]>([]);
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<ChatMessageItem[]>([]);
-  const [inputText, setInputText] = useState("");
+  const [messages, setMessages] = useState<DisplayMessage[]>([]);
+  const [inputText, setInputText] = useState(initialQuery);
+  const [attachments, setAttachments] = useState<ChatAttachment[]>(initialAnalysis ? [initialAnalysis] : []);
+  const [cameraOpen, setCameraOpen] = useState(false);
   const [isLoadingSessions, setIsLoadingSessions] = useState(true);
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
   const [isSending, setIsSending] = useState(false);
@@ -59,6 +82,50 @@ export default function ChatPage() {
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const imageInputRef = useRef<HTMLInputElement>(null);
+  const imagePreviews = useRef(new Set<string>());
+  const submittingRef = useRef(false);
+
+  useEffect(() => {
+    const previews = imagePreviews.current;
+    return () => {
+      previews.forEach((url) => URL.revokeObjectURL(url));
+      previews.clear();
+    };
+  }, []);
+
+  function removeAttachment(attachment: ChatAttachment) {
+    if (submittingRef.current) return;
+    if ("file" in attachment) {
+      URL.revokeObjectURL(attachment.imageUrl);
+      imagePreviews.current.delete(attachment.imageUrl);
+    }
+    setAttachments((current) => current.filter((item) => item !== attachment));
+  }
+
+  function chooseImages(files: File[]) {
+    if (!files.length || submittingRef.current) return;
+    if (files.length + attachments.length > MAX_CHAT_IMAGES) {
+      setError("Mỗi tin nhắn gửi tối đa 5 ảnh.");
+      return;
+    }
+    if (files.some((file) => !CHAT_IMAGE_TYPES.includes(file.type) || file.size === 0)) {
+      setError("Chọn ảnh JPG, PNG hoặc WEBP.");
+      return;
+    }
+    const existingBytes = attachments.reduce((sum, item) => sum + ("file" in item ? item.file.size : 0), 0);
+    if (files.reduce((sum, file) => sum + file.size, existingBytes) > MAX_CHAT_IMAGE_BYTES) {
+      setError("Tổng dung lượng ảnh tối đa 10 MB.");
+      return;
+    }
+    const selected = files.map((file) => {
+      const imageUrl = URL.createObjectURL(file);
+      imagePreviews.current.add(imageUrl);
+      return { file, imageUrl };
+    });
+    setAttachments((current) => [...current, ...selected]);
+    setError(null);
+  }
 
   // Cuộn xuống tin nhắn mới nhất
   const scrollToBottom = (smooth = true) => {
@@ -82,7 +149,7 @@ export default function ChatPage() {
     try {
       const data = await chatApi.getSessions();
       setSessions(data);
-      if (data.length > 0 && !activeSessionId) {
+      if (data.length > 0 && !activeSessionId && !initialQuery) {
         selectSession(data[0].id);
       }
     } catch (err) {
@@ -109,7 +176,7 @@ export default function ChatPage() {
     }
   };
 
-  const handleCreateNewSession = async (initialPrompt?: string) => {
+  const handleCreateNewSession = async (initialPrompt?: string, images?: ChatAttachment[]) => {
     setError(null);
     if (typeof window !== "undefined" && window.innerWidth < 768) {
       setSidebarOpen(false);
@@ -121,7 +188,7 @@ export default function ChatPage() {
       setMessages([]);
 
       if (initialPrompt) {
-        await sendMessageToSession(newSession.id, initialPrompt);
+        await sendMessageToSession(newSession.id, initialPrompt, images);
       }
     } catch (err) {
       setError(apiError(err, "Không thể tạo cuộc trò chuyện mới."));
@@ -157,15 +224,19 @@ export default function ChatPage() {
     }
   };
 
-  const sendMessageToSession = async (sessionId: string, text: string) => {
+  const sendMessageToSession = async (sessionId: string, text: string, images: ChatAttachment[] = []) => {
     const trimmed = text.trim();
     if (!trimmed || isSending) return;
 
-    const tempUserMsg: ChatMessageItem = {
+    const analysis = images.find((image) => "id" in image);
+    const uploads = images.filter((image) => "file" in image);
+    const tempUserMsg: DisplayMessage = {
       id: `temp-${Date.now()}`,
       chatSessionId: sessionId,
       role: "user",
       content: trimmed,
+      analysis,
+      uploadedImageUrls: uploads.map((image) => image.imageUrl),
       createdAt: new Date().toISOString(),
     };
 
@@ -175,8 +246,9 @@ export default function ChatPage() {
     setError(null);
 
     try {
-      const aiMsg = await chatApi.sendMessage(sessionId, trimmed);
+      const aiMsg = await chatApi.sendMessage(sessionId, trimmed, analysis?.id, uploads.map((image) => image.file));
       setMessages((prev) => [...prev, aiMsg]);
+      if (images.length) setAttachments([]);
 
       // Cập nhật lại tiêu đề session trong danh sách sidebar nếu là câu hỏi đầu tiên
       setSessions((prev) =>
@@ -198,6 +270,10 @@ export default function ChatPage() {
         }),
       );
     } catch (err) {
+      if (images.length) {
+        setMessages((prev) => prev.filter((msg) => msg.id !== tempUserMsg.id));
+        setInputText((draft) => draft || trimmed);
+      }
       setError(apiError(err, "Lỗi khi gửi tin nhắn đến AI. Vui lòng thử lại."));
     } finally {
       setIsSending(false);
@@ -205,13 +281,17 @@ export default function ChatPage() {
     }
   };
 
-  const handleSend = () => {
-    if (!inputText.trim()) return;
-
-    if (!activeSessionId) {
-      handleCreateNewSession(inputText);
-    } else {
-      sendMessageToSession(activeSessionId, inputText);
+  const handleSend = async () => {
+    if (!inputText.trim() || isSending || submittingRef.current) return;
+    submittingRef.current = true;
+    try {
+      if (!activeSessionId) {
+        await handleCreateNewSession(inputText, attachments);
+      } else {
+        await sendMessageToSession(activeSessionId, inputText, attachments);
+      }
+    } finally {
+      submittingRef.current = false;
     }
   };
 
@@ -426,7 +506,19 @@ export default function ChatPage() {
                       }`}
                     >
                       {msg.role === "user" ? (
-                        <p className="whitespace-pre-wrap">{msg.content}</p>
+                        <div>
+                          {(msg.analysis || msg.uploadedImageUrls?.length) ? (
+                            <div className="mb-2 flex flex-wrap gap-2">
+                              {msg.analysis && <img src={getApiBaseUrl() + msg.analysis.imageUrl} alt="Ảnh tôm đính kèm"
+                                loading="lazy" className="h-28 w-28 rounded-lg bg-black/10 object-contain" />}
+                              {msg.uploadedImageUrls?.map((url, index) => (
+                                <img key={url} src={url} alt={`Ảnh tải lên ${index + 1}`}
+                                  className="h-28 w-28 rounded-lg bg-black/10 object-contain" />
+                              ))}
+                            </div>
+                          ) : null}
+                          <p className="whitespace-pre-wrap">{msg.content}</p>
+                        </div>
                       ) : (
                         <div className="prose prose-xs max-w-none">
                           <ReactMarkdown
@@ -588,7 +680,43 @@ export default function ChatPage() {
 
           {/* Bottom Chat Input Bar */}
           <div className="border-t border-slate-200 dark:border-slate-800 bg-white dark:bg-[#090d16] p-3 sm:p-4 transition-colors">
+            {attachments.length > 0 && !isSending && (
+              <div className="mx-auto mb-2 flex max-w-3xl flex-wrap gap-3 rounded-xl border border-cyan-200 p-2 dark:border-cyan-900">
+                {attachments.map((attachment, index) => (
+                  <div key={attachment.imageUrl} className="relative rounded-lg bg-slate-100 dark:bg-slate-800">
+                    <img src={"file" in attachment ? attachment.imageUrl : getApiBaseUrl() + attachment.imageUrl}
+                      alt={`Ảnh đính kèm ${index + 1}`} className="h-16 w-20 rounded-lg object-contain" />
+                    <button type="button" onClick={() => removeAttachment(attachment)}
+                      title={`Bỏ ảnh ${index + 1}`} aria-label={`Bỏ ảnh ${index + 1}`}
+                      className="absolute right-0 top-0 grid size-6 cursor-pointer place-items-center rounded-full bg-slate-900/80 text-sm text-white hover:bg-slate-900">×</button>
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="max-w-3xl mx-auto flex items-end gap-2 rounded-2xl border border-slate-300 dark:border-slate-700 bg-slate-50/60 dark:bg-slate-900/90 p-2 focus-within:border-cyan-500 focus-within:bg-white dark:focus-within:bg-slate-900 focus-within:ring-2 focus-within:ring-cyan-500/20 transition shadow-inner">
+              <input type="file" hidden multiple ref={imageInputRef} accept="image/jpeg,image/png,image/webp"
+                onChange={(event) => {
+                  const files = Array.from(event.currentTarget.files ?? []);
+                  event.currentTarget.value = "";
+                  chooseImages(files);
+                }} />
+              <button type="button" title="Đính kèm ảnh (tối đa 5)" aria-label="Đính kèm ảnh" disabled={isSending || attachments.length >= MAX_CHAT_IMAGES}
+                onClick={() => imageInputRef.current?.click()}
+                className="grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-xl text-cyan-700 hover:bg-cyan-50 disabled:cursor-not-allowed disabled:opacity-40 dark:text-cyan-300 dark:hover:bg-slate-800">
+                <svg viewBox="0 0 24 24" className="h-5 w-5 fill-none stroke-current stroke-2" aria-hidden="true">
+                  <rect x="3" y="3" width="18" height="18" rx="3" />
+                  <circle cx="8.5" cy="8.5" r="1.5" />
+                  <path d="m21 16-5-5-8 10" />
+                </svg>
+              </button>
+              <button type="button" title="Chụp ảnh" aria-label="Chụp ảnh" disabled={isSending || attachments.length >= MAX_CHAT_IMAGES}
+                onClick={() => { if (!submittingRef.current) setCameraOpen(true); }}
+                className="grid h-10 w-10 shrink-0 cursor-pointer place-items-center rounded-xl text-cyan-700 hover:bg-cyan-50 disabled:cursor-not-allowed disabled:opacity-40 dark:text-cyan-300 dark:hover:bg-slate-800">
+                <svg viewBox="0 0 24 24" className="h-5 w-5 fill-none stroke-current stroke-2" aria-hidden="true">
+                  <path d="M4 7h4l2-3h4l2 3h4a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z" />
+                  <circle cx="12" cy="13" r="3" />
+                </svg>
+              </button>
               <textarea
                 ref={textareaRef}
                 value={inputText}
@@ -621,6 +749,11 @@ export default function ChatPage() {
           </div>
         </div>
       </div>
+
+      {cameraOpen && <CameraCaptureDialog onClose={() => setCameraOpen(false)} onCapture={(file) => {
+        chooseImages([file]);
+        setCameraOpen(false);
+      }} />}
 
       {/* Custom Delete Confirmation Modal */}
       {sessionToDelete && (

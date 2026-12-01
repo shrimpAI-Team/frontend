@@ -1,5 +1,7 @@
 import { useState, useRef, useEffect } from "react";
+import { Link } from "react-router-dom";
 import { Spinner } from "./Spinner";
+import { CameraCaptureDialog } from "./CameraCaptureDialog";
 import { ShellColorPicker } from "./ShellColorPicker";
 import logoImg from "../../assets/Logo.png";
 import {
@@ -12,6 +14,8 @@ import { apiError } from "../../lib/api";
 import { useI18nStore } from "../../store/i18n.store";
 
 interface AnalysisResult {
+  id?: string;
+  imageUrl?: string;
   imageContentStatus?: 'shrimp' | 'no_shrimp' | 'uncertain' | 'unverified';
   identificationStatus?: 'identified' | 'uncertain' | 'no_shrimp';
   candidateSpecies?: string;
@@ -67,18 +71,15 @@ export function AnalysisModal({
   initialImage,
 }: AnalysisModalProps) {
   const { t } = useI18nStore();
-  const [activeTab, setActiveTab] = useState<"upload" | "camera">("upload");
+  const [cameraOpen, setCameraOpen] = useState(false);
   const [selectedImage, setSelectedImage] = useState<string | null>(null);
   const [selectedFile, setSelectedFile] = useState<File | Blob | null>(null);
   const [selectedFileName, setSelectedFileName] = useState<string>("");
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [result, setResult] = useState<AnalysisResult | null>(null);
-  const [cameraError, setCameraError] = useState("");
 
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const streamRef = useRef<MediaStream | null>(null);
 
   useEffect(() => {
     if (initialImage) {
@@ -90,7 +91,7 @@ export function AnalysisModal({
   // Clean up camera stream and reset when modal closes
   useEffect(() => {
     if (!isOpen) {
-      stopCamera();
+      setCameraOpen(false);
       setSelectedImage(null);
       setSelectedFile(null);
       setSelectedFileName("");
@@ -100,68 +101,19 @@ export function AnalysisModal({
     }
   }, [isOpen]);
 
-  const startCamera = async () => {
-    setCameraError("");
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: "environment" },
-      });
-      streamRef.current = stream;
-      if (videoRef.current) {
-        videoRef.current.srcObject = stream;
-        await videoRef.current.play();
-      }
-    } catch {
-      setCameraError(
-        "Không thể truy cập camera. Vui lòng cấp quyền máy ảnh trên trình duyệt.",
-      );
-    }
-  };
+  function selectPhoto(file: File) {
+    setSelectedFile(file);
+    setSelectedFileName(file.name);
+    setAnalysisError(null);
+    setResult(null);
+    const reader = new FileReader();
+    reader.onload = () => setSelectedImage(String(reader.result));
+    reader.readAsDataURL(file);
+  }
 
-  const stopCamera = () => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((track) => track.stop());
-      streamRef.current = null;
-    }
-  };
-
-  const capturePhoto = () => {
-    if (!videoRef.current) return;
-    const canvas = document.createElement("canvas");
-    canvas.width = videoRef.current.videoWidth || 1280;
-    canvas.height = videoRef.current.videoHeight || 720;
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-
-    ctx.drawImage(videoRef.current, 0, 0, canvas.width, canvas.height);
-    canvas.toBlob(
-      (blob) => {
-        if (blob) {
-          setSelectedFile(blob);
-          setSelectedFileName(`camera_${Date.now()}.jpg`);
-          setSelectedImage(canvas.toDataURL("image/jpeg"));
-          stopCamera();
-        }
-      },
-      "image/jpeg",
-      0.95,
-    );
-  };
-
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      setSelectedFile(file);
-      setSelectedFileName(file.name);
-      setAnalysisError(null);
-      setResult(null);
-
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        setSelectedImage(event.target?.result as string);
-      };
-      reader.readAsDataURL(file);
-    }
+  const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (file) selectPhoto(file);
   };
 
   const handleDrop = (e: React.DragEvent) => {
@@ -225,6 +177,8 @@ export function AnalysisModal({
       window.dispatchEvent(new CustomEvent("shrimp:analyzed", { detail: data }));
 
       setResult({
+        id: data.id,
+        imageUrl: data.imageUrl,
         identificationStatus: data.identificationStatus,
         imageContentStatus: data.imageContentStatus,
         candidateSpecies: data.candidateSpecies,
@@ -313,42 +267,26 @@ export function AnalysisModal({
             </div>
           )}
 
-          {/* Method Tabs */}
+          <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp"
+            onChange={handleFileChange} hidden />
           {!result && (
-            <div className="flex rounded-xl bg-slate-100 dark:bg-slate-800/80 p-1">
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab("upload");
-                  stopCamera();
-                }}
-                className={`flex-1 rounded-lg py-2 text-xs font-bold transition cursor-pointer ${
-                  activeTab === "upload"
-                    ? "bg-white dark:bg-slate-700 text-cyan-700 dark:text-cyan-300 shadow-sm"
-                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-                }`}
-              >
+            <div className="flex rounded-xl bg-slate-100 p-1 dark:bg-slate-800/80">
+              <button type="button" disabled={isAnalyzing} onClick={() => fileInputRef.current?.click()}
+                className="flex-1 cursor-pointer rounded-lg py-2 text-xs font-bold text-cyan-700 hover:bg-white disabled:cursor-not-allowed dark:text-cyan-300 dark:hover:bg-slate-700">
                 📁 {t("uploadTab")}
               </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveTab("camera");
-                  void startCamera();
-                }}
-                className={`flex-1 rounded-lg py-2 text-xs font-bold transition cursor-pointer ${
-                  activeTab === "camera"
-                    ? "bg-white dark:bg-slate-700 text-cyan-700 dark:text-cyan-300 shadow-sm"
-                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-                }`}
-              >
+              <button type="button" disabled={isAnalyzing} onClick={() => setCameraOpen(true)}
+                className="flex-1 cursor-pointer rounded-lg py-2 text-xs font-bold text-cyan-700 hover:bg-white disabled:cursor-not-allowed dark:text-cyan-300 dark:hover:bg-slate-700">
                 📷 {t("cameraTab")}
               </button>
             </div>
           )}
+          {cameraOpen && <CameraCaptureDialog onClose={() => setCameraOpen(false)} onCapture={(file) => {
+            selectPhoto(file);
+            setCameraOpen(false);
+          }} />}
 
-          {/* Tab 1: Upload Drag & Drop */}
-          {activeTab === "upload" && !selectedImage && !result && (
+          {!selectedImage && !result && (
             <div className="space-y-4">
               <div
                 onDragOver={(e) => e.preventDefault()}
@@ -356,13 +294,6 @@ export function AnalysisModal({
                 onClick={() => fileInputRef.current?.click()}
                 className="group relative flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-900/40 p-8 text-center transition hover:border-cyan-500 hover:bg-cyan-50/20 dark:hover:bg-cyan-950/10 cursor-pointer"
               >
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  onChange={handleFileChange}
-                  className="hidden"
-                />
                 <div className="relative h-14 w-14 rounded-2xl p-1.5 bg-white dark:bg-slate-800 shadow-xs ring-2 ring-cyan-500/20 group-hover:scale-105 transition flex items-center justify-center">
                   <img
                     src={logoImg}
@@ -413,41 +344,6 @@ export function AnalysisModal({
             </div>
           )}
 
-          {/* Tab 2: Camera Capture */}
-          {activeTab === "camera" && !selectedImage && !result && (
-            <div className="space-y-3">
-              {cameraError ? (
-                <div className="rounded-2xl border border-rose-200 dark:border-rose-900/50 bg-rose-50 dark:bg-rose-950/30 p-5 text-center text-xs text-rose-800 dark:text-rose-300">
-                  <p className="font-bold text-sm mb-1">Không thể mở Camera</p>
-                  <p>{cameraError}</p>
-                </div>
-              ) : (
-                <div className="relative overflow-hidden rounded-2xl border border-slate-300 dark:border-slate-700 bg-black">
-                  <video
-                    ref={videoRef}
-                    playsInline
-                    muted
-                    className="w-full h-64 object-cover"
-                  />
-                  <div className="absolute inset-0 border-2 border-cyan-400/50 rounded-2xl pointer-events-none flex items-center justify-center">
-                    <span className="text-[11px] font-semibold text-white/90 bg-black/60 px-3 py-1 rounded-full backdrop-blur-xs">
-                      Hướng camera vào cá thể hoặc mẻ tôm
-                    </span>
-                  </div>
-                  <div className="p-3 bg-slate-900/90 backdrop-blur flex justify-center">
-                    <button
-                      type="button"
-                      onClick={capturePhoto}
-                      className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-cyan-500 to-teal-500 hover:from-cyan-400 hover:to-teal-400 text-slate-900 font-black px-6 py-2.5 text-xs shadow-lg transition active:scale-95 cursor-pointer"
-                    >
-                      📸 {t("capturePhoto")}
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
           {/* Preview selected image before scanning */}
           {selectedImage && !result && (
             <div className="space-y-4">
@@ -464,10 +360,7 @@ export function AnalysisModal({
                     <div className="rounded-2xl bg-slate-900/95 px-6 py-4 text-center text-white backdrop-blur shadow-2xl border border-cyan-500/40 animate-pulse">
                       <Spinner className="h-7 w-7 text-cyan-400 mx-auto mb-2 animate-spin" />
                       <p className="text-xs font-bold text-cyan-300">
-                        Đang phân tích loài, màu sắc và dấu hiệu bệnh lý...
-                      </p>
-                      <p className="text-[10px] text-slate-400 mt-1">
-                        YOLOv8 Classifier
+                        {t("analyzing")}
                       </p>
                     </div>
                   </div>
@@ -712,6 +605,25 @@ export function AnalysisModal({
                       <li key={i}>{alt}</li>
                     ))}
                   </ul>
+                </div>
+              )}
+
+              {result.imageContentStatus === "shrimp" && (
+                <div className="flex flex-wrap gap-2.5">
+                  <Link to="/chat" onClick={onClose}
+                    state={{ analysis: result.id && result.imageUrl ? { id: result.id, imageUrl: result.imageUrl } : undefined,
+                      initialQuery: result.identificationStatus === "identified"
+                      ? `Tôi vừa phân tích ảnh tôm. Hệ thống nhận diện ${result.species} (${result.scientificName}), điểm phân loại ${result.confidence}%. Hãy giải thích đặc điểm nhận biết và các lưu ý khi nuôi loài này.`
+                      : `Tôi vừa phân tích ảnh có tôm nhưng hệ thống chưa xác định được loài.${result.candidateSpecies ? ` Gợi ý chưa xác nhận là ${result.candidateSpecies} (điểm ${result.confidence}%).` : ""} Tôi nên quan sát đặc điểm nào hoặc chụp thêm góc nào để xác định loài?` }}
+                    className="btn-cyan-glow text-center">
+                    {result.identificationStatus === "identified" ? "Hỏi Trợ lý AI về loài này" : "Hỏi Trợ lý AI cách nhận diện"}
+                  </Link>
+                  {result.id && (
+                    <Link to="/ponds" onClick={onClose} state={{ analysisId: result.id }}
+                      className="rounded-xl border border-cyan-200 px-4 py-2.5 text-center text-sm font-semibold text-cyan-800 hover:bg-cyan-50 dark:border-cyan-800 dark:text-cyan-200 dark:hover:bg-cyan-950">
+                      Liên kết vào vụ nuôi mới
+                    </Link>
+                  )}
                 </div>
               )}
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useLocation } from "react-router-dom";
 import { isAxiosError } from "axios";
-import { shrimpApi, type ShrimpAnalysisResponse } from "../api/shrimp.api";
+import { shrimpApi, type ShrimpAnalysisResponse, type ShrimpHistoryItem } from "../api/shrimp.api";
 import { api, getApiBaseUrl } from "../lib/api";
 
 const categories = {
@@ -54,16 +55,33 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   return <label className="grid gap-1 text-sm font-medium">{label}{children}</label>;
 }
 
-function OpenCycle({ pond, onChange }: { pond: Pond; onChange: () => Promise<void> }) {
+type CycleAnalysis = Pick<ShrimpAnalysisResponse, "id" | "species" | "identificationStatus" | "description">;
+
+function OpenCycle({ pond, linkedAnalysis, onRemoveLinkedAnalysis, onChange }: {
+  pond: Pond;
+  linkedAnalysis?: ShrimpHistoryItem;
+  onRemoveLinkedAnalysis: () => void;
+  onChange: () => Promise<void>;
+}) {
   const fileInput = useRef<HTMLInputElement>(null);
-  const [species, setSpecies] = useState("");
-  const [analysis, setAnalysis] = useState<ShrimpAnalysisResponse>();
-  const [preview, setPreview] = useState<{ name: string; url: string }>();
+  const identifiedSpecies = linkedAnalysis && linkedAnalysis.species !== "Chưa xác định"
+    ? linkedAnalysis.species : "";
+  const [species, setSpecies] = useState(identifiedSpecies);
+  const [analysis, setAnalysis] = useState<CycleAnalysis | undefined>(() => linkedAnalysis && ({
+    id: linkedAnalysis.id,
+    species: linkedAnalysis.species,
+    identificationStatus: identifiedSpecies ? "identified" : "uncertain",
+    description: linkedAnalysis.description,
+  }));
+  const [preview, setPreview] = useState<{ name: string; url: string } | undefined>(() => linkedAnalysis && ({
+    name: linkedAnalysis.originalName || "Ảnh từ kết quả phân tích",
+    url: getApiBaseUrl() + linkedAnalysis.imageUrl,
+  }));
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
 
   useEffect(() => {
-    if (!preview) return;
+    if (!preview?.url.startsWith("blob:")) return;
     return () => URL.revokeObjectURL(preview.url);
   }, [preview]);
 
@@ -93,6 +111,10 @@ function OpenCycle({ pond, onChange }: { pond: Pond; onChange: () => Promise<voi
             const file = event.currentTarget.files?.[0];
             event.currentTarget.value = "";
             if (!file) return;
+            if (linkedAnalysis && analysis?.id === linkedAnalysis.id) {
+              if (species === identifiedSpecies) setSpecies("");
+              onRemoveLinkedAnalysis();
+            }
             setAnalysis(undefined);
             setPreview({ name: file.name, url: URL.createObjectURL(file) });
             void run(async () => {
@@ -124,6 +146,10 @@ function OpenCycle({ pond, onChange }: { pond: Pond; onChange: () => Promise<voi
             setPreview(undefined);
             setAnalysis(undefined);
             setError("");
+            if (analysis?.id === linkedAnalysis?.id && linkedAnalysis) {
+              if (species === identifiedSpecies) setSpecies("");
+              onRemoveLinkedAnalysis();
+            }
           }}>Bỏ ảnh</button>
           </> : <p className="flex-1 text-sm text-slate-500 dark:text-slate-400">Chưa có ảnh</p>}
           <button className={secondary + " text-sm"} type="button" disabled={pending}
@@ -299,6 +325,12 @@ function CycleJournal({ cycle, onChange }: { cycle: Cycle; onChange: () => Promi
 }
 
 export default function PondsPage() {
+  const location = useLocation();
+  const analysisId = typeof location.state?.analysisId === "string" ? location.state.analysisId : undefined;
+  return <PondManagement key={location.key} initialAnalysisId={analysisId} />;
+}
+
+function PondManagement({ initialAnalysisId }: { initialAnalysisId?: string }) {
   const [ponds, setPonds] = useState<Pond[]>([]);
   const [pondId, setPondId] = useState("");
   const [cycleId, setCycleId] = useState("");
@@ -309,7 +341,12 @@ export default function PondsPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
   const [creating, setCreating] = useState(false);
-  const pond = ponds.find((item) => item.id === pondId) ?? ponds[0];
+  const [linkedAnalysis, setLinkedAnalysis] = useState<ShrimpHistoryItem>();
+  const [linkLoading, setLinkLoading] = useState(Boolean(initialAnalysisId));
+  const [linkError, setLinkError] = useState("");
+  const pond = ponds.find((item) => item.id === pondId)
+    ?? (linkedAnalysis && ponds.find((item) => item.cycles.every((cycle) => cycle.endedAt)))
+    ?? ponds[0];
   const query = searchableName(search);
   const visiblePonds = ponds.filter((item) => searchableName(item.name).includes(query));
   const activeCycle = pond?.cycles.find((item) => !item.endedAt);
@@ -328,6 +365,16 @@ export default function PondsPage() {
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
   }, []);
+
+  useEffect(() => {
+    if (!initialAnalysisId) return;
+    let cancelled = false;
+    shrimpApi.getHistoryById(initialAnalysisId)
+      .then((analysis) => { if (!cancelled) setLinkedAnalysis(analysis); })
+      .catch(() => { if (!cancelled) setLinkError("Không thể tải kết quả phân tích đã lưu. Bạn có thể mở vụ bằng cách nhập loài hoặc chọn ảnh khác."); })
+      .finally(() => { if (!cancelled) setLinkLoading(false); });
+    return () => { cancelled = true; };
+  }, [initialAnalysisId]);
 
   async function create(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -353,6 +400,11 @@ export default function PondsPage() {
     <div className="mx-auto max-w-6xl space-y-5 px-4 py-6 text-slate-900 dark:text-slate-100 [&_button:enabled]:cursor-pointer [&_button:disabled]:cursor-not-allowed">
       <h1 className="text-2xl font-bold">Quản lý ao và nhật ký nuôi</h1>
       {error && <p role="alert" className="text-red-600 dark:text-red-400">{error}</p>}
+      {linkError && <p role="alert" className="text-red-600 dark:text-red-400">{linkError}</p>}
+      {linkLoading && <p role="status">Đang tải kết quả phân tích…</p>}
+      {linkedAnalysis && !loading && (!pond || activeCycle) && (
+        <p className={panel + " text-sm"}>Chọn ao chưa có vụ đang nuôi hoặc tạo ao mới để dùng kết quả phân tích này.</p>
+      )}
       {loading && <p role="status">Đang tải danh sách ao…</p>}
       <div className="grid items-start gap-5 md:grid-cols-[16rem_1fr]">
         <aside className={panel + " grid gap-4"}>
@@ -396,9 +448,15 @@ export default function PondsPage() {
         </aside>
         {pond && <section className="grid min-w-0 gap-4">
           <h2 className="break-words text-xl font-semibold">{pond.name}</h2>
-          {!activeCycle && <OpenCycle key={pond.id} pond={pond} onChange={async () => {
+          {!activeCycle && !linkLoading && <OpenCycle key={pond.id} pond={pond} linkedAnalysis={linkedAnalysis}
+            onRemoveLinkedAnalysis={() => {
+              setPondId(pond.id);
+              setLinkedAnalysis(undefined);
+            }} onChange={async () => {
             await refresh();
+            setPondId(pond.id);
             setCycleId("");
+            setLinkedAnalysis(undefined);
           }} />}
           {cycle && <>
             <Field label="Vụ nuôi">
