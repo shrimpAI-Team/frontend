@@ -43,10 +43,12 @@ api.interceptors.request.use((cfg: InternalAxiosRequestConfig) => {
 
 let refreshing: Promise<string | null> | null = null;
 let lastRefreshError: string | null = null;
+let lastRefreshStatus: number | null = null;
 
 async function doRefresh(): Promise<string | null> {
   try {
     lastRefreshError = null;
+    lastRefreshStatus = null;
     const { data } = await axios.post(
       `${api.defaults.baseURL}/auth/refresh`,
       {},
@@ -61,12 +63,34 @@ async function doRefresh(): Promise<string | null> {
     accessToken = data?.accessToken ?? null;
     return accessToken;
   } catch (err: any) {
+    lastRefreshStatus = err?.response?.status ?? null;
     lastRefreshError = err?.response?.data?.message ?? "REFRESH_FAILED";
-    accessToken = null;
+    if (lastRefreshStatus === 401 || lastRefreshStatus === 403) {
+      accessToken = null;
+    }
     return null;
   } finally {
     refreshing = null;
   }
+}
+
+function notifySessionLost(origMsg?: string) {
+  const isRevoked =
+    origMsg === "SESSION_REVOKED" ||
+    lastRefreshError === "SESSION_REVOKED";
+
+  const isExpired =
+    origMsg === "SESSION_EXPIRED" ||
+    lastRefreshError === "SESSION_EXPIRED" ||
+    lastRefreshError === "Phiên đã hết hạn";
+
+  onSessionLost?.(
+    isRevoked
+      ? "Tài khoản của bạn vừa đăng nhập trên thiết bị khác"
+      : isExpired
+        ? "Phiên đăng nhập đã hết hạn do không hoạt động"
+        : "Phiên đăng nhập đã kết thúc",
+  );
 }
 
 api.interceptors.response.use(
@@ -90,32 +114,21 @@ api.interceptors.response.use(
       "/auth/register",
       "/auth/2fa/verify",
     ];
-    if (
-      status === 401 &&
-      !cfg?._retried &&
-      !skip.some((s) => url.includes(s))
-    ) {
-      cfg._retried = true;
-      refreshing ??= doRefresh();
-      const token = await refreshing;
-      if (token) return api(cfg);
+    if (status === 401 && !skip.some((s) => url.includes(s))) {
+      if (!cfg?._retried) {
+        cfg._retried = true;
+        refreshing ??= doRefresh();
+        const token = await refreshing;
+        if (token) return api(cfg);
 
-      const isRevoked =
-        origMsg === "SESSION_REVOKED" ||
-        lastRefreshError === "SESSION_REVOKED";
+        // Nếu refresh bị rate limit hoặc lỗi mạng tạm thời, không đá user ra ngoài
+        if (lastRefreshStatus && lastRefreshStatus !== 401 && lastRefreshStatus !== 403) {
+          return Promise.reject(error);
+        }
+      }
 
-      const isExpired =
-        origMsg === "SESSION_EXPIRED" ||
-        lastRefreshError === "SESSION_EXPIRED" ||
-        lastRefreshError === "Phiên đã hết hạn";
-
-      onSessionLost?.(
-        isRevoked
-          ? "Tài khoản của bạn vừa đăng nhập trên thiết bị khác"
-          : isExpired
-            ? "Phiên đăng nhập đã hết hạn do không hoạt động"
-            : "Phiên đăng nhập đã kết thúc",
-      );
+      accessToken = null;
+      notifySessionLost(origMsg);
     }
     return Promise.reject(error);
   },

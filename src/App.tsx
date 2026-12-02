@@ -45,12 +45,23 @@ export default function App() {
     void bootstrap();
   }, [bootstrap, forceLogout, initTheme, initLang]);
 
-  // Kiểm tra phiên liên tục & tức thì khi chuyển tab để đá tài khoản ngay khi nơi khác đăng nhập
+  // Kiểm tra phiên định kỳ & khi quay lại tab (có chống gọi dồn khi focus liên tục)
   useEffect(() => {
     if (status !== "authenticated") return;
 
-    const checkSession = () => {
-      void refreshUser().catch(() => {});
+    let lastCheckedAt = Date.now();
+    let inFlight = false;
+
+    const checkSession = (force = false) => {
+      const now = Date.now();
+      if (inFlight || (!force && now - lastCheckedAt < 5_000)) return;
+      inFlight = true;
+      lastCheckedAt = now;
+      void refreshUser()
+        .catch(() => {})
+        .finally(() => {
+          inFlight = false;
+        });
     };
 
     const onVisibilityChange = () => {
@@ -59,14 +70,16 @@ export default function App() {
       }
     };
 
-    const timer = setInterval(checkSession, 10_000);
+    const onFocus = () => checkSession();
+
+    const timer = setInterval(() => checkSession(true), 30_000);
     document.addEventListener("visibilitychange", onVisibilityChange);
-    window.addEventListener("focus", checkSession);
+    window.addEventListener("focus", onFocus);
 
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisibilityChange);
-      window.removeEventListener("focus", checkSession);
+      window.removeEventListener("focus", onFocus);
     };
   }, [status, refreshUser]);
 
