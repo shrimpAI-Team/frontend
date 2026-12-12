@@ -3,17 +3,20 @@ import { Link } from "react-router-dom";
 import { Spinner } from "./Spinner";
 import { CameraCaptureDialog } from "./CameraCaptureDialog";
 import { ShellColorPicker } from "./ShellColorPicker";
+import { ShrimpGroupPreview } from "./ShrimpGroupPreview";
 import logoImg from "../../assets/Logo.png";
 import {
   shrimpApi,
   type ColorAnalysis,
-  type AbnormalityMetrics,
   type AngleGuidance,
+  type ShrimpGroupResult,
 } from "../../api/shrimp.api";
 import { apiError } from "../../lib/api";
+import { isShopSpecies } from "../../lib/shop-species";
 import { useI18nStore } from "../../store/i18n.store";
 
 interface AnalysisResult {
+  speciesId?: string;
   id?: string;
   imageUrl?: string;
   imageContentStatus?: 'shrimp' | 'no_shrimp' | 'uncertain' | 'unverified';
@@ -23,15 +26,12 @@ interface AnalysisResult {
   species: string;
   scientificName: string;
   confidence: number;
-  healthStatus: string;
   commercialGrade: string;
   processingTime: string;
   imageDimensions: string;
   notes: string;
   modelStatus?: string;
-  alerts?: string[];
   colorAnalysis?: ColorAnalysis;
-  abnormalities?: AbnormalityMetrics;
   angleGuidance?: AngleGuidance;
 }
 
@@ -78,8 +78,16 @@ export function AnalysisModal({
   const [isAnalyzing, setIsAnalyzing] = useState(false);
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [result, setResult] = useState<AnalysisResult | null>(null);
+  const [groupResult, setGroupResult] = useState<ShrimpGroupResult | null>(null);
+  const [analysisMode, setAnalysisMode] = useState<"single" | "group">("single");
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const analysisRequest = useRef<AbortController | null>(null);
+
+  useEffect(() => () => analysisRequest.current?.abort(), []);
+  useEffect(() => {
+    if (selectedImage?.startsWith("blob:")) return () => URL.revokeObjectURL(selectedImage);
+  }, [selectedImage]);
 
   useEffect(() => {
     if (initialImage) {
@@ -91,75 +99,73 @@ export function AnalysisModal({
   // Clean up camera stream and reset when modal closes
   useEffect(() => {
     if (!isOpen) {
+      analysisRequest.current?.abort();
+      analysisRequest.current = null;
       setCameraOpen(false);
       setSelectedImage(null);
       setSelectedFile(null);
       setSelectedFileName("");
       setResult(null);
+      setGroupResult(null);
       setAnalysisError(null);
       setIsAnalyzing(false);
     }
   }, [isOpen]);
 
   function selectPhoto(file: File) {
+    setSelectedImage(URL.createObjectURL(file));
     setSelectedFile(file);
     setSelectedFileName(file.name);
     setAnalysisError(null);
     setResult(null);
-    const reader = new FileReader();
-    reader.onload = () => setSelectedImage(String(reader.result));
-    reader.readAsDataURL(file);
+    setGroupResult(null);
   }
 
   const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
     if (file) selectPhoto(file);
+    event.target.value = "";
   };
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
     const file = e.dataTransfer.files?.[0];
-    if (file && file.type.startsWith("image/")) {
-      setSelectedFile(file);
-      setSelectedFileName(file.name);
-      setAnalysisError(null);
-      setResult(null);
-
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        setSelectedImage(event.target?.result as string);
-      };
-      reader.readAsDataURL(file);
-    }
+    if (file && file.type.startsWith("image/")) selectPhoto(file);
   };
 
-  const handleSelectSample = async (sample: (typeof SAMPLE_SHRIMPS)[0]) => {
+  const handleSelectSample = (sample: (typeof SAMPLE_SHRIMPS)[0]) => {
     setSelectedImage(sample.file);
+    setSelectedFile(null);
     setSelectedFileName(sample.file.replace("/", ""));
     setAnalysisError(null);
     setResult(null);
-
-    try {
-      const res = await fetch(sample.file);
-      const blob = await res.blob();
-      const fname = sample.file.replace("/", "");
-      setSelectedFile(new File([blob], fname, { type: blob.type || "image/jpeg" }));
-    } catch {
-      // Sẽ fallback tải lại qua URL khi phân tích
-    }
+    setGroupResult(null);
   };
 
-  const runAnalysis = async () => {
-    if (!selectedImage && !selectedFile) return;
+  function clearPhoto() {
+    setSelectedImage(null);
+    setSelectedFile(null);
+    setSelectedFileName("");
+    setResult(null);
+    setGroupResult(null);
+    setAnalysisError(null);
+  }
+
+  const runAnalysis = async (mode: "single" | "group") => {
+    if ((!selectedImage && !selectedFile) || analysisRequest.current) return;
+    const request = new AbortController();
+    analysisRequest.current = request;
+    setAnalysisMode(mode);
     setIsAnalyzing(true);
     setAnalysisError(null);
     setResult(null);
+    setGroupResult(null);
 
     try {
       let fileToSend = selectedFile;
 
       if (!fileToSend && selectedImage) {
-        const fetchRes = await fetch(selectedImage);
+        const fetchRes = await fetch(selectedImage, { signal: request.signal });
         const blob = await fetchRes.blob();
         const fname = selectedFileName || "shrimp_sample.jpg";
         fileToSend = new File([blob], fname, {
@@ -173,7 +179,13 @@ export function AnalysisModal({
 
       const uploadName =
         (fileToSend as File).name || selectedFileName || "shrimp_image.jpg";
-      const data = await shrimpApi.analyze(fileToSend, uploadName);
+      if (mode === "group") {
+        const data = await shrimpApi.analyzeGroup(fileToSend, uploadName, request.signal);
+        if (!request.signal.aborted) setGroupResult(data);
+        return;
+      }
+      const data = await shrimpApi.analyze(fileToSend, uploadName, request.signal);
+      if (request.signal.aborted) return;
       window.dispatchEvent(new CustomEvent("shrimp:analyzed", { detail: data }));
 
       setResult({
@@ -182,11 +194,11 @@ export function AnalysisModal({
         identificationStatus: data.identificationStatus,
         imageContentStatus: data.imageContentStatus,
         candidateSpecies: data.candidateSpecies,
+        speciesId: data.speciesId,
         classificationThreshold: data.classificationThreshold,
         species: data.species,
         scientificName: data.scientificName,
         confidence: data.confidence,
-        healthStatus: data.healthStatus || data.abnormalities?.healthSummary || "Chưa đánh giá",
         commercialGrade: data.commercialGrade || "Chưa đánh giá",
         processingTime: data.processingTime || "--",
         imageDimensions:
@@ -195,12 +207,11 @@ export function AnalysisModal({
           data.description ||
           "Kết quả phân loại loại tôm.",
         modelStatus: data.modelStatus,
-        alerts: data.alerts,
         colorAnalysis: data.colorAnalysis,
-        abnormalities: data.abnormalities,
         angleGuidance: data.angleGuidance,
       });
     } catch (err: unknown) {
+      if (request.signal.aborted) return;
       setAnalysisError(
         apiError(
           err,
@@ -208,11 +219,23 @@ export function AnalysisModal({
         ),
       );
     } finally {
-      setIsAnalyzing(false);
+      if (analysisRequest.current === request) {
+        analysisRequest.current = null;
+        setIsAnalyzing(false);
+      }
     }
   };
 
+  function closeModal() {
+    analysisRequest.current?.abort();
+    analysisRequest.current = null;
+    onClose();
+  }
+
   if (!isOpen) return null;
+
+  const groupShopSpecies = [...new Set(groupResult?.detections.map(({ speciesId }) => speciesId))]
+    .filter(isShopSpecies);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-fade-in">
@@ -226,21 +249,16 @@ export function AnalysisModal({
               className="h-10 w-10 object-contain rounded-full ring-2 ring-cyan-500/20 shadow-xs"
             />
             <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
-                  {t("scannerTitle")}
-                </h3>
-                <span className="inline-flex items-center gap-1 rounded-full bg-cyan-100 dark:bg-cyan-900/60 px-2 py-0.5 text-[10px] font-bold text-cyan-800 dark:text-cyan-300">
-                  ● Đa Tiêu Chí AI
-                </span>
-              </div>
+              <h3 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+                {t("scannerTitle")}
+              </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400">
                 {t("scannerSubtitle")}
               </p>
             </div>
           </div>
           <button
-            onClick={onClose}
+            onClick={closeModal}
             className="grid h-9 w-9 place-items-center rounded-full text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-700 dark:hover:text-slate-200 transition cursor-pointer"
           >
             ✕
@@ -259,7 +277,7 @@ export function AnalysisModal({
               </div>
               <button
                 type="button"
-                onClick={runAnalysis}
+                onClick={() => runAnalysis(analysisMode)}
                 className="rounded-lg bg-rose-600 px-3 py-1 font-bold text-white hover:bg-rose-700 transition cursor-pointer"
               >
                 Thử lại
@@ -269,7 +287,7 @@ export function AnalysisModal({
 
           <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp"
             onChange={handleFileChange} hidden />
-          {!result && (
+          {!result && !groupResult && (
             <div className="flex rounded-xl bg-slate-100 p-1 dark:bg-slate-800/80">
               <button type="button" disabled={isAnalyzing} onClick={() => fileInputRef.current?.click()}
                 className="flex-1 cursor-pointer rounded-lg py-2 text-xs font-bold text-cyan-700 hover:bg-white disabled:cursor-not-allowed dark:text-cyan-300 dark:hover:bg-slate-700">
@@ -286,7 +304,7 @@ export function AnalysisModal({
             setCameraOpen(false);
           }} />}
 
-          {!selectedImage && !result && (
+          {!selectedImage && !result && !groupResult && (
             <div className="space-y-4">
               <div
                 onDragOver={(e) => e.preventDefault()}
@@ -345,7 +363,7 @@ export function AnalysisModal({
           )}
 
           {/* Preview selected image before scanning */}
-          {selectedImage && !result && (
+          {selectedImage && !result && !groupResult && (
             <div className="space-y-4">
               <div className="relative overflow-hidden rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-950">
                 <img
@@ -368,35 +386,60 @@ export function AnalysisModal({
               </div>
 
               {!isAnalyzing && (
-                <div className="flex gap-2.5">
+                <div className="flex flex-wrap gap-2.5">
                   <button
                     type="button"
-                    onClick={() => {
-                      setSelectedImage(null);
-                      setSelectedFile(null);
-                      setSelectedFileName("");
-                      setResult(null);
-                      setAnalysisError(null);
-                    }}
-                    className="flex-1 rounded-xl border border-slate-200 dark:border-slate-800 py-2.5 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer"
+                    onClick={clearPhoto}
+                    className="flex-1 whitespace-nowrap rounded-xl border border-slate-200 px-3 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:text-slate-300 dark:hover:bg-slate-800 transition cursor-pointer"
                   >
                     {t("changeImage")}
                   </button>
                   <button
                     type="button"
-                    onClick={runAnalysis}
-                    className="flex-2 inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-cyan-600 to-teal-600 py-2.5 text-xs font-bold text-white shadow-md hover:from-cyan-700 hover:to-teal-700 transition active:scale-[0.99] cursor-pointer"
+                    onClick={() => runAnalysis("single")}
+                    className="flex-1 whitespace-nowrap rounded-xl border border-cyan-200 px-3 py-2.5 text-xs font-bold text-cyan-800 hover:bg-cyan-50 dark:border-cyan-800 dark:text-cyan-200 dark:hover:bg-cyan-950 cursor-pointer"
                   >
-                    ⚡ {t("startScanBtn")}
+                    {t("startScanBtn")}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => runAnalysis("group")}
+                    className="flex-1 whitespace-nowrap rounded-xl bg-gradient-to-r from-cyan-600 to-teal-600 px-3 py-2.5 text-xs font-bold text-white shadow-md hover:from-cyan-700 hover:to-teal-700 cursor-pointer"
+                  >
+                    {t("scanGroup")}
                   </button>
                 </div>
               )}
             </div>
           )}
 
+          {selectedImage && groupResult && (
+            <div className="space-y-4">
+              <ShrimpGroupPreview image={selectedImage} result={groupResult} />
+              {groupShopSpecies.length > 0 && (
+                <Link
+                  to={`/products?species=${encodeURIComponent(groupShopSpecies.join(","))}`}
+                  onClick={onClose}
+                  className="inline-flex rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800"
+                >
+                  {t("matchingProducts")}
+                </Link>
+              )}
+              <button type="button" onClick={clearPhoto} className="w-full rounded-xl border border-slate-200 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 dark:border-slate-800 dark:text-slate-300 dark:hover:bg-slate-800 cursor-pointer">
+                {t("changeImage")}
+              </button>
+            </div>
+          )}
+
           {/* COMPREHENSIVE MULTI-CRITERIA ANALYSIS RESULTS */}
           {result && (
             <div className="space-y-4 animate-fade-in">
+              {result.identificationStatus === "identified" && result.speciesId && isShopSpecies(result.speciesId) && (
+                <Link to={`/products?species=${encodeURIComponent(result.speciesId)}`} onClick={onClose}
+                  className="inline-flex rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800">
+                  {t("matchingProducts")}
+                </Link>
+              )}
               {/* Card 1: Loài & Thương phẩm */}
               <div className="rounded-2xl border border-cyan-200 dark:border-cyan-800 bg-gradient-to-br from-cyan-50/70 via-sky-50/30 to-white dark:from-cyan-950/30 dark:via-slate-900 dark:to-slate-900 p-4 sm:p-5 shadow-xs">
                 <div className="flex items-start justify-between gap-3">
@@ -557,55 +600,12 @@ export function AnalysisModal({
                   </div>
                 </div>}
                 {selectedImage && <ShellColorPicker key={selectedImage} image={selectedImage} />}
-                {/* Dấu hiệu bất thường & Dịch bệnh */}
-                <div className={`rounded-2xl border p-3.5 space-y-1.5 shadow-2xs ${
-                  result.alerts && result.alerts.length > 0
-                    ? "border-amber-300 bg-amber-50/60 dark:border-amber-900/50 dark:bg-amber-950/30"
-                    : "border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60"
-                }`}>
-                  <div className="flex items-center justify-between border-b border-slate-200/60 dark:border-slate-800 pb-1.5">
-                    <span className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
-                      🩺 Dấu hiệu bệnh lý
-                    </span>
-                    <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${
-                      result.alerts && result.alerts.length > 0
-                        ? "bg-amber-200 text-amber-900 dark:bg-amber-900 dark:text-amber-200"
-                        : "bg-slate-100 text-slate-800 dark:bg-slate-950 dark:text-slate-300"
-                    }`}>
-                      {result.abnormalities?.assessed ? "Thử nghiệm" : "Chưa đánh giá"}
-                    </span>
-                  </div>
-                  <div className="text-[11px] space-y-0.5 pt-0.5">
-                    <p className="font-semibold text-slate-700 dark:text-slate-300">
-                      {result.abnormalities?.healthSummary || result.healthStatus}
-                    </p>
-                    {result.abnormalities?.details?.map((detail, idx) => (
-                      <p key={idx} className="text-slate-500 dark:text-slate-400 text-[10px]">
-                        {detail}
-                      </p>
-                    ))}
-                  </div>
-                </div>
               </div>}
 
               {result.imageContentStatus === "shrimp" && result.identificationStatus === "uncertain" && result.candidateSpecies && (
                 <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
                   Gợi ý: {result.candidateSpecies} ({result.confidence}%). Đây chưa phải kết luận nhận diện.
                 </p>
-              )}
-
-              {/* Alert Warning Box (nếu phát hiện bệnh lý/dấu hiệu bất thường) */}
-              {!result.abnormalities?.assessed && result.alerts && result.alerts.length > 0 && (
-                <div className="rounded-2xl border border-amber-300 dark:border-amber-800 bg-amber-50/90 dark:bg-amber-950/40 p-3.5 text-xs text-amber-900 dark:text-amber-200 space-y-1 shadow-xs">
-                  <p className="font-bold flex items-center gap-1.5 text-amber-950 dark:text-amber-300">
-                    ⚠️ Cảnh báo kiểm định chất lượng:
-                  </p>
-                  <ul className="list-disc pl-5 space-y-0.5 text-[11px]">
-                    {result.alerts.map((alt, i) => (
-                      <li key={i}>{alt}</li>
-                    ))}
-                  </ul>
-                </div>
               )}
 
               {result.imageContentStatus === "shrimp" && (
@@ -631,13 +631,7 @@ export function AnalysisModal({
               <div className="flex gap-2.5 pt-1">
                 <button
                   type="button"
-                  onClick={() => {
-                    setResult(null);
-                    setSelectedImage(null);
-                    setSelectedFile(null);
-                    setSelectedFileName("");
-                    setAnalysisError(null);
-                  }}
+                  onClick={clearPhoto}
                   className="flex-1 rounded-xl border border-slate-200 dark:border-slate-800 py-2.5 text-xs font-bold text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition cursor-pointer"
                 >
                   🔄 {t("reScan")}

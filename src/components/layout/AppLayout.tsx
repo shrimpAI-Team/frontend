@@ -40,6 +40,7 @@ export function AppLayout() {
     { to: "/chat", label: t("techConsulting") },
     { to: "/history", label: t("history") },
     { to: "/ponds", label: t("ponds") },
+    { to: "/products", label: t("products") },
     { to: "/about", label: t("about") },
     ...(isAdmin ? [{ to: "/admin", label: t("admin") }] : []),
   ];

@@ -9,6 +9,10 @@ export default defineConfig({
     port: 5174,
     host: true, // cho phép test trên điện thoại cùng mạng LAN
     proxy: {
+      '/shrimp-shop': {
+        target: 'http://127.0.0.1:4000',
+        changeOrigin: true,
+      },
       '/ponds': {
         target: 'http://127.0.0.1:4000',
         changeOrigin: true,

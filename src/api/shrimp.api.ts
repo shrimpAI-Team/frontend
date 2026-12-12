@@ -54,6 +54,7 @@ export interface AngleGuidance {
 }
 
 export interface ShrimpAnalysisResponse {
+  speciesId?: string;
   imageContentStatus?: 'shrimp' | 'no_shrimp' | 'uncertain' | 'unverified';
   identificationStatus?: 'identified' | 'uncertain' | 'no_shrimp';
   candidateSpecies?: string;
@@ -81,6 +82,17 @@ export interface ShrimpAnalysisResponse {
   uniformity?: UniformityMetrics;
   abnormalities?: AbnormalityMetrics;
   angleGuidance?: AngleGuidance;
+}
+
+export interface ShrimpDetection {
+  speciesId: string;
+  species: string;
+  box: [number, number, number, number];
+}
+
+export interface ShrimpGroupResult {
+  detections: ShrimpDetection[];
+  unidentifiedCount: number;
 }
 
 export interface SupportedSpecies {
@@ -145,6 +157,7 @@ export const shrimpApi = {
   analyze: async (
     file: File | Blob,
     filename = "shrimp.jpg",
+    signal?: AbortSignal,
   ): Promise<ShrimpAnalysisResponse> => {
     const formData = new FormData();
     formData.append("file", file, filename);
@@ -153,6 +166,7 @@ export const shrimpApi = {
       "/shrimp-analysis/analyze",
       formData,
       {
+        signal,
         headers: {
           "Content-Type": "multipart/form-data",
         },
@@ -160,6 +174,19 @@ export const shrimpApi = {
     );
 
     return response.data;
+  },
+
+  analyzeGroup: async (file: Blob, filename: string, signal: AbortSignal): Promise<ShrimpGroupResult> => {
+    const formData = new FormData();
+    formData.append("file", file, filename);
+    const { data } = await api.post<ShrimpGroupResult>("/shrimp-analysis/analyze", formData, {
+      params: { mode: "group" },
+      signal,
+    });
+    if (!Array.isArray(data.detections) || !Number.isInteger(data.unidentifiedCount)) {
+      throw new Error("Máy chủ chưa hỗ trợ nhận diện nhiều giống tôm.");
+    }
+    return data;
   },
 
   getSupportedSpecies: async (): Promise<SupportedSpecies[]> => {

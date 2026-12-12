@@ -1,0 +1,938 @@
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { isAxiosError } from "axios";
+import {
+  Link,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from "react-router-dom";
+import {
+  shopApi,
+  type CartItem,
+  type DeliveryQuote,
+  type PaymentMethod,
+  type ShopCatalog,
+  type ShopOrder,
+  type ShopProduct,
+  type ShrimpCondition,
+  type ShrimpSize,
+} from "../api/shop.api";
+import { apiError, getApiBaseUrl } from "../lib/api";
+import { shopSpecies } from "../lib/shop-species";
+
+const sizeNames: Record<ShrimpSize, string> = {
+  small: "Nhỏ",
+  medium: "Vừa",
+  adult: "Trưởng thành",
+};
+const conditionOptions = ["live", "frozen"] as const;
+const liveDeliveryNotice = (km?: number | null) =>
+  km
+    ? `Chỉ nhận giao hàng trong phạm vi ${km} km theo đường bộ.`
+    : "Phạm vi giao tôm sống được kiểm tra theo địa chỉ nhận hàng.";
+const currency = new Intl.NumberFormat("vi-VN", {
+  style: "currency",
+  currency: "VND",
+});
+const card =
+  "rounded-2xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900";
+const primary =
+  "rounded-xl bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50";
+const input =
+  "mt-1 w-full rounded-lg border border-slate-300 bg-transparent px-3 py-2 dark:border-slate-700";
+const optionLabel =
+  "block rounded-lg border border-slate-300 px-3 py-2 text-sm peer-checked:border-teal-700 peer-checked:bg-teal-50 peer-checked:text-teal-900 peer-focus-visible:outline-2 peer-focus-visible:outline-teal-600 dark:border-slate-700 dark:peer-checked:bg-teal-950 dark:peer-checked:text-teal-100";
+const shopNavButton =
+  "group inline-flex min-h-10 items-center gap-2 whitespace-nowrap rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 transition-colors hover:border-teal-500 hover:bg-teal-50 hover:text-teal-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 aria-[current=page]:border-teal-600 aria-[current=page]:bg-teal-50 aria-[current=page]:text-teal-800 motion-safe:transition-[color,background-color,border-color,transform,box-shadow] motion-safe:hover:-translate-y-0.5 motion-safe:hover:shadow-sm motion-safe:active:translate-y-0 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-teal-950 dark:hover:text-teal-200 dark:aria-[current=page]:bg-teal-950 dark:aria-[current=page]:text-teal-200";
+const shopNavIcon =
+  "size-4 shrink-0 text-teal-700 motion-safe:transition-transform motion-safe:group-hover:scale-110 dark:text-teal-300";
+const sku = ({
+  productId,
+  size,
+  condition,
+}: ShopOrder["items"][number] | CartItem) =>
+  `${productId}/${size}/${condition ?? ""}`;
+const conditionName = (condition: ShrimpCondition) =>
+  condition === "live" ? "Sống" : "Đông lạnh";
+
+function orderRequestId() {
+  // getRandomValues also works on the local network when the app uses HTTP.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) =>
+    byte.toString(16).padStart(2, "0"),
+  ).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function productImage(product: ShopProduct) {
+  return product.image?.startsWith("/shrimp-shop/")
+    ? `${getApiBaseUrl().replace(/\/$/, "")}${product.image}`
+    : (product.image ?? "/Logo.png");
+}
+
+function ProductCard({
+  product,
+  suggested,
+  search,
+}: {
+  product: ShopProduct;
+  suggested: boolean;
+  search: string;
+}) {
+  const averagePrice = product.variants.length
+    ? Math.round(
+        product.variants.reduce((sum, variant) => sum + variant.price, 0) /
+          product.variants.length,
+      )
+    : null;
+  return (
+    <article
+      className={`${card} overflow-hidden transition-shadow hover:shadow-lg`}
+    >
+      <Link
+        to={{ pathname: `/products/${product.id}`, search }}
+        className="group flex h-full flex-col rounded-2xl focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-teal-600"
+        aria-label={`Xem chi tiết ${product.name}`}
+      >
+        <div className="relative aspect-[4/3] overflow-hidden bg-slate-100 dark:bg-slate-800">
+          <img
+            src={productImage(product)}
+            alt=""
+            loading="lazy"
+            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105 motion-reduce:transform-none"
+          />
+          {suggested && (
+            <span className="absolute left-2 top-2 rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-teal-800 shadow-sm">
+              Theo kết quả nhận diện
+            </span>
+          )}
+        </div>
+        <div className="flex flex-1 flex-col p-3 sm:p-4">
+          <h2 className="font-bold leading-tight group-hover:text-teal-700 dark:group-hover:text-teal-300 sm:text-lg">
+            {product.name}
+          </h2>
+          <p className="mt-1 text-xs italic text-slate-500 dark:text-slate-400">
+            {product.scientificName}
+          </p>
+          <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-4 text-sm">
+            {averagePrice !== null ? (
+              <p className="font-bold text-teal-800 dark:text-teal-300">
+                {currency.format(averagePrice)}{" "}
+                <span className="font-normal">/ {product.unit}</span>
+              </p>
+            ) : (
+              <p className="text-slate-600 dark:text-slate-400">Chỉ tra cứu</p>
+            )}
+            <span
+              className="font-medium text-slate-600 group-hover:text-teal-700 dark:text-slate-300"
+              aria-hidden="true"
+            >
+              Chi tiết →
+            </span>
+          </div>
+        </div>
+      </Link>
+    </article>
+  );
+}
+
+function ProductDetail({
+  product,
+  add,
+  saving,
+  maxLiveKm,
+}: {
+  product: ShopProduct;
+  add: (item: CartItem, checkout: boolean) => void;
+  saving: boolean;
+  maxLiveKm: number | null;
+}) {
+  const [size, setSize] = useState<ShrimpSize>(
+    product.variants.find(({ size }) => size === "medium")?.size ??
+      product.variants[0]?.size ??
+      "medium",
+  );
+  const [quantity, setQuantity] = useState(1);
+  const [condition, setCondition] = useState<ShrimpCondition>("frozen");
+  const variant = product.variants.find((entry) => entry.size === size);
+  const details = shopSpecies[product.id];
+  const description = product.description;
+
+  return (
+    <article className="space-y-6">
+      <div className={`${card} grid gap-5 p-4 sm:p-6 lg:grid-cols-2 lg:gap-8`}>
+        <figure className="min-w-0">
+          <div className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-800">
+            <img
+              src={productImage(product)}
+              alt={`Ảnh minh họa ${product.name}`}
+              className="h-full w-full object-contain"
+            />
+          </div>
+        </figure>
+        <div className="min-w-0 space-y-4">
+          <div>
+            <h1 className="text-3xl font-black tracking-tight sm:text-4xl">
+              {product.name}
+            </h1>
+            <p className="mt-2 text-sm italic text-slate-500 dark:text-slate-400">
+              {product.scientificName}
+            </p>
+          </div>
+          {description && (
+            <p className="max-w-prose whitespace-pre-line text-sm leading-relaxed text-slate-600 dark:text-slate-300">
+              {description}
+            </p>
+          )}
+          {variant ? (
+            <form
+              className="space-y-4 border-t border-slate-200 pt-4 dark:border-slate-800"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const submitter = (event.nativeEvent as SubmitEvent).submitter;
+                add(
+                  { productId: product.id, size, condition, quantity },
+                  submitter instanceof HTMLButtonElement &&
+                    submitter.value === "buy",
+                );
+              }}
+            >
+              <p
+                className="text-2xl font-black text-teal-800 dark:text-teal-300"
+                aria-live="polite"
+              >
+                {currency.format(variant.price)}{" "}
+                <span className="text-sm font-medium">/ {product.unit}</span>
+              </p>
+              <fieldset>
+                <legend className="mb-2 text-sm font-semibold">Loại tôm</legend>
+                <div className="flex flex-wrap gap-2">
+                  {conditionOptions.map((value) => (
+                    <label key={value} className="cursor-pointer">
+                      <input
+                        type="radio"
+                        className="peer sr-only"
+                        name="condition"
+                        value={value}
+                        checked={condition === value}
+                        onChange={() => setCondition(value)}
+                      />
+                      <span className={optionLabel}>
+                        {conditionName(value)}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <div aria-live="polite">
+                {condition === "frozen" ? (
+                  <div className="rounded-xl bg-slate-100 px-3 py-2.5 text-sm text-slate-700 dark:bg-slate-800 dark:text-slate-200">
+                    <h2 className="font-bold">Tình trạng &amp; bảo quản</h2>
+                    <p>Đông lạnh — Bảo quản đông lạnh</p>
+                  </div>
+                ) : (
+                  <p className="rounded-xl bg-amber-50 px-3 py-2.5 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+                    <strong>Chú ý</strong> · {liveDeliveryNotice(maxLiveKm)}
+                  </p>
+                )}
+              </div>
+              <fieldset>
+                <legend className="mb-2 text-sm font-semibold">Cỡ tôm</legend>
+                <div className="flex flex-wrap gap-2">
+                  {product.variants.map((entry) => (
+                    <label key={entry.size} className="cursor-pointer">
+                      <input
+                        type="radio"
+                        className="peer sr-only"
+                        name="size"
+                        value={entry.size}
+                        checked={size === entry.size}
+                        onChange={() => setSize(entry.size)}
+                      />
+                      <span className={optionLabel}>
+                        {sizeNames[entry.size]}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <div className="flex flex-wrap items-end justify-between gap-3 text-sm">
+                <label>
+                  {product.unit === "kg" ? "Số kg" : "Số con"}
+                  <input
+                    required
+                    type="number"
+                    min={1}
+                    max={99}
+                    value={quantity || ""}
+                    onChange={(event) =>
+                      setQuantity(Number(event.target.value))
+                    }
+                    className={`${input} block max-w-24`}
+                  />
+                </label>
+                <p className="font-semibold">
+                  Tạm tính {currency.format(variant.price * quantity)}
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <button
+                  className="flex-1 rounded-xl border border-teal-700 px-4 py-2.5 text-sm font-semibold text-teal-800 hover:bg-teal-50 disabled:opacity-50 dark:text-teal-300 dark:hover:bg-teal-950"
+                  disabled={saving}
+                >
+                  Thêm vào giỏ
+                </button>
+                <button
+                  value="buy"
+                  className={`${primary} flex-1`}
+                  disabled={saving}
+                >
+                  Mua ngay
+                </button>
+              </div>
+            </form>
+          ) : (
+            <p className="rounded-xl bg-slate-100 p-3 text-sm font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+              Sản phẩm hiện chưa mở bán.
+            </p>
+          )}
+        </div>
+      </div>
+      {details && (
+        <section className={`${card} p-5 sm:p-6`}>
+          <h2 className="text-xl font-bold">Thông tin chi tiết</h2>
+          <dl className="mt-4 grid gap-4 text-sm leading-relaxed sm:grid-cols-2">
+            <div>
+              <dt className="font-semibold">Đặc điểm nhận biết</dt>
+              <dd className="mt-1 text-slate-600 dark:text-slate-300">
+                {details.identification}
+              </dd>
+            </div>
+            <div>
+              <dt className="font-semibold">Môi trường sống</dt>
+              <dd className="mt-1 text-slate-600 dark:text-slate-300">
+                {details.habitat}
+              </dd>
+            </div>
+          </dl>
+          <a
+            href={details.reference.url}
+            className="mt-4 inline-block text-sm text-teal-800 underline dark:text-teal-300"
+          >
+            {details.reference.label}
+          </a>
+        </section>
+      )}
+    </article>
+  );
+}
+
+function OrderSummary({ order }: { order: ShopOrder }) {
+  return (
+    <article className={`${card} space-y-2 p-5 text-sm`}>
+      <h3 className="font-bold">Đơn {order.code}</h3>
+      <p>{new Date(order.createdAt).toLocaleString("vi-VN")}</p>
+      <ul className="space-y-1">
+        {order.items.map((item) => (
+          <li key={sku(item)}>
+            {item.name} · {sizeNames[item.size]}
+            {item.condition && ` · ${conditionName(item.condition)}`} ·{" "}
+            {item.quantity} {item.unit}
+          </li>
+        ))}
+      </ul>
+      {order.shippingFee != null && (
+        <p>Phí giao hàng {currency.format(order.shippingFee)}</p>
+      )}
+      <p className="font-semibold">Tổng cộng {currency.format(order.total)}</p>
+      {order.paymentMethod === "COD" ? (
+        <p>Thanh toán khi nhận hàng.</p>
+      ) : (
+        order.bankAccount && (
+          <dl className="space-y-1 rounded-xl bg-slate-50 p-3 dark:bg-slate-800">
+            <div>
+              <dt className="inline font-semibold">Ngân hàng </dt>
+              <dd className="inline">{order.bankAccount.bank}</dd>
+            </div>
+            <div>
+              <dt className="inline font-semibold">Số tài khoản </dt>
+              <dd className="inline">{order.bankAccount.number}</dd>
+            </div>
+            <div>
+              <dt className="inline font-semibold">Chủ tài khoản </dt>
+              <dd className="inline">{order.bankAccount.holder}</dd>
+            </div>
+            <div>
+              <dt className="inline font-semibold">Nội dung chuyển khoản </dt>
+              <dd className="inline">{order.code}</dd>
+            </div>
+            <div className="text-slate-600 dark:text-slate-300">
+              Chuyển khoản cần được người bán đối soát.
+            </div>
+          </dl>
+        )
+      )}
+    </article>
+  );
+}
+
+export default function ProductsPage() {
+  const [params] = useSearchParams();
+  const { productId } = useParams();
+  const navigate = useNavigate();
+  const [catalog, setCatalog] = useState<ShopCatalog>();
+  const [orders, setOrders] = useState<ShopOrder[]>([]);
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [cartLoading, setCartLoading] = useState(true);
+  const [cartSaving, setCartSaving] = useState(false);
+  const [cartError, setCartError] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("COD");
+  const [saving, setSaving] = useState(false);
+  const [address, setAddress] = useState("");
+  const [quoting, setQuoting] = useState(false);
+  const [quote, setQuote] = useState<
+    (DeliveryQuote & { address: string; hasLive: boolean }) | null
+  >(null);
+  const [checkoutError, setCheckoutError] = useState("");
+  const [catalogError, setCatalogError] = useState("");
+  const [ordersError, setOrdersError] = useState("");
+  const [ordersLoading, setOrdersLoading] = useState(true);
+  const [notice, setNotice] = useState("");
+  const [confirmed, setConfirmed] = useState<ShopOrder>();
+  const formRef = useRef<HTMLFormElement>(null);
+  const request = useRef<{ payload: string; id: string }>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    shopApi
+      .catalog(controller.signal)
+      .then(setCatalog)
+      .catch((error) => {
+        if (!controller.signal.aborted)
+          setCatalogError(apiError(error, "Không tải được danh mục."));
+      });
+    shopApi
+      .orders(controller.signal)
+      .then((list) => {
+        setOrders((current) => [
+          ...current,
+          ...list.filter(
+            (order) => !current.some((entry) => entry.id === order.id),
+          ),
+        ]);
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted)
+          setOrdersError(apiError(error, "Không tải được đơn hàng."));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setOrdersLoading(false);
+      });
+    shopApi
+      .cart(controller.signal)
+      .then(setCart)
+      .catch((error) => {
+        if (!controller.signal.aborted)
+          setCartError(apiError(error, "Không tải được giỏ hàng."));
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setCartLoading(false);
+      });
+    return () => controller.abort();
+  }, []);
+
+  const view = params.get("view");
+  const suggestions = params.get("species");
+  const suggested = new Set(suggestions?.split(","));
+  const search = suggestions
+    ? `?species=${encodeURIComponent(suggestions)}`
+    : "";
+  const products = [...(catalog?.products ?? [])].sort(
+    (a, b) => Number(suggested.has(b.id)) - Number(suggested.has(a.id)),
+  );
+  const currentProduct = products.find(({ id }) => id === productId);
+  const cartUrl = `/products${search ? `${search}&` : "?"}view=cart`;
+  const ordersUrl = `/products${search ? `${search}&` : "?"}view=orders`;
+  useEffect(() => {
+    window.scrollTo(0, 0);
+  }, [productId, view]);
+  const lines = cart.flatMap((item) => {
+    const product = catalog?.products.find(
+      (entry) => entry.id === item.productId,
+    );
+    const variant = product?.variants.find(({ size }) => size === item.size);
+    return product && variant ? [{ item, product, price: variant.price }] : [];
+  });
+  const total = lines.reduce(
+    (sum, { item, price }) => sum + item.quantity * price,
+    0,
+  );
+  const hasLive = cart.some(({ condition }) => condition === "live");
+  const activeQuote =
+    quote?.address === address.trim() && quote.hasLive === hasLive
+      ? quote
+      : null;
+
+  async function calculateDelivery() {
+    const destination = address.trim();
+    if (quoting || destination.length < 8) return;
+    setQuote(null);
+    setCheckoutError("");
+    setQuoting(true);
+    try {
+      const result = await shopApi.deliveryQuote(destination, hasLive);
+      setQuote({ ...result, address: destination, hasLive });
+    } catch (error) {
+      setCheckoutError(apiError(error, "Chưa tính được phí giao hàng."));
+    } finally {
+      setQuoting(false);
+    }
+  }
+
+  async function retryCart() {
+    setCartLoading(true);
+    setCartError("");
+    try {
+      setCart(await shopApi.cart());
+    } catch (error) {
+      setCartError(apiError(error, "Không tải được giỏ hàng."));
+    } finally {
+      setCartLoading(false);
+    }
+  }
+
+  async function add(item: CartItem, openCheckout: boolean) {
+    if (cartSaving || cartLoading || cartError || saving) return;
+    setCartSaving(true);
+    try {
+      setCart(await shopApi.addCartItem(item));
+      setConfirmed(undefined);
+      const product = catalog?.products.find(
+        (entry) => entry.id === item.productId,
+      );
+      setNotice(
+        `Đã thêm ${product?.name} cỡ ${sizeNames[item.size].toLowerCase()} · ${conditionName(item.condition)} vào giỏ.`,
+      );
+      if (openCheckout) navigate(cartUrl);
+    } catch (error) {
+      setNotice(apiError(error, "Không thêm được sản phẩm vào giỏ."));
+    } finally {
+      setCartSaving(false);
+    }
+  }
+
+  async function remove(item: CartItem) {
+    if (cartSaving || saving) return;
+    setCartSaving(true);
+    setCheckoutError("");
+    try {
+      setCart(await shopApi.removeCartItem(item));
+    } catch (error) {
+      setCheckoutError(apiError(error, "Không xóa được sản phẩm khỏi giỏ."));
+    } finally {
+      setCartSaving(false);
+    }
+  }
+
+  async function checkout(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (saving || cartSaving || cartLoading || cartError || !cart.length)
+      return;
+    if (!activeQuote || activeQuote.expiresAt <= Date.now()) {
+      setQuote(null);
+      setCheckoutError("Vui lòng tính lại phí giao hàng trước khi đặt hàng.");
+      return;
+    }
+    const form = new FormData(event.currentTarget);
+    const data = {
+      recipient: String(form.get("recipient")).trim(),
+      phone: String(form.get("phone")).trim(),
+      address: address.trim(),
+      paymentMethod,
+      items: cart,
+      expectedTotal: total + activeQuote.shippingFee,
+    };
+    const payload = JSON.stringify(data);
+    if (request.current?.payload !== payload)
+      request.current = { payload, id: orderRequestId() };
+    setSaving(true);
+    setCheckoutError("");
+    try {
+      const order = await shopApi.order({
+        ...data,
+        deliveryToken: activeQuote.token,
+        fromCart: true,
+        requestId: request.current.id,
+      });
+      setConfirmed(order);
+      setOrders((current) => [
+        order,
+        ...current.filter((entry) => entry.id !== order.id),
+      ]);
+      const purchased = new Map(cart.map((item) => [sku(item), item.quantity]));
+      setCart((current) =>
+        current.flatMap((item) => {
+          const quantity = item.quantity - (purchased.get(sku(item)) ?? 0);
+          return quantity > 0 ? [{ ...item, quantity }] : [];
+        }),
+      );
+      setAddress("");
+      setQuote(null);
+      setNotice("Đã lưu đơn hàng.");
+      request.current = null;
+      formRef.current?.reset();
+      await retryCart();
+    } catch (error) {
+      setCheckoutError(apiError(error, "Chưa thể đặt hàng. Vui lòng thử lại."));
+      if (isAxiosError(error) && error.response?.status === 409) {
+        if (error.response.data?.code === "DELIVERY_QUOTE_REQUIRED") {
+          setQuote(null);
+          return;
+        }
+        try {
+          const [latest, savedCart] = await Promise.all([
+            shopApi.catalog(),
+            shopApi.cart(),
+          ]);
+          setCatalog(latest);
+          setCart(savedCart);
+        } catch {
+          setCheckoutError("Chưa cập nhật được giỏ hàng. Vui lòng thử lại.");
+        }
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="mx-auto w-full max-w-7xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4 dark:border-slate-800">
+        <Link
+          to={{ pathname: "/products", search }}
+          aria-current={
+            !productId && view !== "orders" && view !== "cart"
+              ? "page"
+              : undefined
+          }
+          className={shopNavButton}
+        >
+          <svg
+            aria-hidden="true"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            className={shopNavIcon}
+          >
+            <rect x="3" y="3" width="7" height="7" rx="1.3" />
+            <rect x="14" y="3" width="7" height="7" rx="1.3" />
+            <rect x="3" y="14" width="7" height="7" rx="1.3" />
+            <rect x="14" y="14" width="7" height="7" rx="1.3" />
+          </svg>
+          Danh mục sản phẩm
+        </Link>
+        <nav
+          aria-label="Cửa hàng"
+          className="flex flex-wrap items-center gap-2 text-sm font-semibold"
+        >
+          <Link
+            to={ordersUrl}
+            aria-current={view === "orders" ? "page" : undefined}
+            className={shopNavButton}
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className={shopNavIcon}
+            >
+              <rect x="5" y="3" width="14" height="18" rx="2" />
+              <path d="M9 8h6m-6 4h6m-6 4h4" />
+            </svg>
+            Đơn của tôi
+          </Link>
+          <Link
+            to={cartUrl}
+            aria-current={view === "cart" ? "page" : undefined}
+            aria-label={`Giỏ hàng (${cart.length})`}
+            className={shopNavButton}
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className={shopNavIcon}
+            >
+              <path d="M2 3h3l2.4 11.2a1 1 0 0 0 1 .8h10.3a1 1 0 0 0 1-.8L22 7H6" />
+              <circle cx="9" cy="20" r="1" />
+              <circle cx="18" cy="20" r="1" />
+            </svg>
+            Giỏ hàng
+            <span
+              aria-hidden="true"
+              className="min-w-5 rounded-full bg-teal-100 px-1.5 text-center text-xs leading-5 text-teal-900 tabular-nums dark:bg-teal-900 dark:text-teal-100"
+            >
+              {cart.length}
+            </span>
+          </Link>
+        </nav>
+      </header>
+      <p
+        role="status"
+        className="text-sm text-teal-700 empty:hidden dark:text-teal-300"
+      >
+        {notice}
+      </p>
+      {catalogError ? (
+        <p role="alert">{catalogError}</p>
+      ) : (
+        !catalog && <p role="status">Đang tải sản phẩm…</p>
+      )}
+      {cartError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-3 text-sm text-rose-700 dark:text-rose-300"
+        >
+          {cartError}
+          <button
+            type="button"
+            className="font-semibold underline"
+            onClick={retryCart}
+          >
+            Tải lại giỏ hàng
+          </button>
+        </div>
+      )}
+      {catalog &&
+        (currentProduct ? (
+          <ProductDetail
+            key={currentProduct.id}
+            product={currentProduct}
+            add={add}
+            saving={saving || cartLoading || cartSaving || Boolean(cartError)}
+            maxLiveKm={catalog.maxLiveKm}
+          />
+        ) : productId ? (
+          <section className={`${card} p-5`}>
+            <h1 className="text-xl font-bold">Không tìm thấy sản phẩm</h1>
+          </section>
+        ) : (
+          view !== "cart" &&
+          view !== "orders" && (
+            <section aria-label="Danh mục">
+              <div className="mb-5 flex flex-wrap items-end justify-between gap-2">
+                <h1 className="text-3xl font-black tracking-tight sm:text-4xl">
+                  Sản phẩm tôm
+                </h1>
+                <p className="text-sm text-slate-500 dark:text-slate-400">
+                  {products.length} loại · Giá trung bình
+                </p>
+              </div>
+              <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4 sm:gap-5">
+                {products.map((product) => (
+                  <ProductCard
+                    key={product.id}
+                    product={product}
+                    search={search}
+                    suggested={suggested.has(product.id)}
+                  />
+                ))}
+              </div>
+            </section>
+          )
+        ))}
+      {!productId && view === "cart" && (
+        <section id="cart" className={`${card} mx-auto max-w-2xl p-5 sm:p-7`}>
+          <h1 className="mb-4 text-2xl font-bold">Giỏ hàng</h1>
+          {confirmed ? (
+            <OrderSummary order={confirmed} />
+          ) : cartLoading ? (
+            <p role="status" className="text-sm text-slate-500">
+              Đang tải giỏ hàng…
+            </p>
+          ) : (
+            !cartError &&
+            !lines.length && (
+              <p className="text-sm text-slate-500">Giỏ hàng đang trống.</p>
+            )
+          )}
+          {checkoutError && (
+            <p
+              role="alert"
+              className="my-3 text-sm text-rose-700 dark:text-rose-300"
+            >
+              {checkoutError}
+            </p>
+          )}
+          {lines.length > 0 && (
+            <form ref={formRef} onSubmit={checkout}>
+              <fieldset
+                disabled={
+                  saving ||
+                  quoting ||
+                  cartSaving ||
+                  cartLoading ||
+                  Boolean(cartError)
+                }
+                className="space-y-4"
+              >
+                <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+                  {lines.map(({ item, product, price }) => (
+                    <li
+                      className="flex items-start justify-between gap-2 py-3 text-sm"
+                      key={sku(item)}
+                    >
+                      <div>
+                        <p className="font-semibold">
+                          {product.name} · {sizeNames[item.size]} ·{" "}
+                          {conditionName(item.condition)}
+                        </p>
+                        <p>
+                          {item.quantity} {product.unit} ·{" "}
+                          {currency.format(item.quantity * price)}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        className="text-rose-700 underline dark:text-rose-400"
+                        onClick={() => remove(item)}
+                        aria-label={`Xóa ${product.name} cỡ ${sizeNames[item.size]} · ${conditionName(item.condition)}`}
+                      >
+                        Xóa
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {hasLive && (
+                  <p className="text-sm text-amber-800 dark:text-amber-300">
+                    <strong>Tôm sống</strong> ·{" "}
+                    {liveDeliveryNotice(catalog?.maxLiveKm)}
+                  </p>
+                )}
+                <label className="block text-sm">
+                  Người nhận
+                  <input
+                    className={input}
+                    name="recipient"
+                    autoComplete="shipping name"
+                    required
+                    maxLength={100}
+                  />
+                </label>
+                <label className="block text-sm">
+                  Số điện thoại
+                  <input
+                    className={input}
+                    name="phone"
+                    type="tel"
+                    autoComplete="shipping tel"
+                    required
+                    maxLength={12}
+                    pattern="(0[0-9]{9}|\+84[0-9]{9})"
+                  />
+                </label>
+                <label className="block text-sm">
+                  Địa chỉ nhận hàng
+                  <textarea
+                    className={input}
+                    name="address"
+                    autoComplete="shipping street-address"
+                    required
+                    minLength={8}
+                    maxLength={300}
+                    value={address}
+                    onChange={(event) => {
+                      setAddress(event.target.value);
+                      setQuote(null);
+                      setCheckoutError("");
+                    }}
+                    rows={2}
+                  />
+                </label>
+                <button
+                  type="button"
+                  className="rounded-lg border border-teal-600 px-3 py-2 text-sm font-semibold text-teal-800 hover:bg-teal-50 disabled:opacity-50 dark:text-teal-200 dark:hover:bg-teal-950"
+                  disabled={address.trim().length < 8 || quoting}
+                  onClick={calculateDelivery}
+                >
+                  {quoting ? "Đang tính phí…" : "Tính phí giao hàng"}
+                </button>
+                <div className="space-y-1 text-sm" aria-live="polite">
+                  <p>Tiền hàng {currency.format(total)}</p>
+                  {activeQuote && (
+                    <>
+                      <p>
+                        Phí giao hàng {currency.format(activeQuote.shippingFee)}
+                      </p>
+                      <p className="text-xs text-slate-500 dark:text-slate-400">
+                        {(activeQuote.distanceMeters / 1000).toLocaleString(
+                          "vi-VN",
+                          { maximumFractionDigits: 1 },
+                        )}{" "}
+                        km đường bộ · Google Maps
+                      </p>
+                      <p className="font-bold">
+                        Tổng cộng{" "}
+                        {currency.format(total + activeQuote.shippingFee)}
+                      </p>
+                    </>
+                  )}
+                </div>
+                <label className="block text-sm">
+                  Phương thức thanh toán
+                  <select
+                    className={input}
+                    value={paymentMethod}
+                    onChange={(event) =>
+                      setPaymentMethod(event.target.value as PaymentMethod)
+                    }
+                  >
+                    <option value="COD">Thanh toán khi nhận hàng</option>
+                    {catalog?.bankTransferAvailable && (
+                      <option value="BANK_TRANSFER">
+                        Chuyển khoản ngân hàng
+                      </option>
+                    )}
+                  </select>
+                </label>
+                <button className={`${primary} w-full`} disabled={!activeQuote}>
+                  {saving ? "Đang đặt hàng…" : "Đặt hàng"}
+                </button>
+              </fieldset>
+            </form>
+          )}
+        </section>
+      )}
+      {!productId && view === "orders" && (
+        <section id="orders" className="space-y-4">
+          <h1 className="text-2xl font-bold">Đơn của tôi</h1>
+          {ordersError ? (
+            <p role="alert">{ordersError}</p>
+          ) : ordersLoading ? (
+            <p role="status">Đang tải đơn hàng…</p>
+          ) : (
+            !orders.length && (
+              <p className="text-sm text-slate-500">Bạn chưa có đơn hàng.</p>
+            )
+          )}
+          <div className="grid gap-3 sm:grid-cols-2">
+            {orders.map((order) => (
+              <OrderSummary key={order.id} order={order} />
+            ))}
+          </div>
+        </section>
+      )}
+    </div>
+  );
+}

@@ -1,0 +1,26 @@
+Product images from Wikimedia Commons
+The distributed files use versions resized by Wikimedia. Product cards may crop the displayed preview.
+
+tom_su.jpg — Almandine, CC BY-SA 3.0
+https://commons.wikimedia.org/wiki/File:Penaeus_monodon.jpg
+https://creativecommons.org/licenses/by-sa/3.0/
+
+tom_cang_xanh.jpg — Citron, CC BY-SA 3.0
+https://commons.wikimedia.org/wiki/File:Macrobrachium_rosenbergii.jpg
+https://creativecommons.org/licenses/by-sa/3.0/
+
+tom_hum.jpg — CSIRO, CC BY 3.0
+https://commons.wikimedia.org/wiki/File:CSIRO_ScienceImage_3341_Panulirus_ornatus_The_ornate_or_tropical_rock_lobster.jpg
+https://creativecommons.org/licenses/by/3.0/
+
+tom_tit.jpg — Tambe, CC BY-SA 4.0
+https://commons.wikimedia.org/wiki/File:Japanese_mantis_shrimp.jpg
+https://creativecommons.org/licenses/by-sa/4.0/
+
+tom_dat.jpg — JIBON, CC BY-SA 4.0
+https://commons.wikimedia.org/wiki/File:Metapenaeus_ensis_-_Greasyback_shrimp_(%E0%A6%9A%E0%A6%BF%E0%A6%82%E0%A6%A1%E0%A6%BC%E0%A6%BF)_01.jpg
+https://creativecommons.org/licenses/by-sa/4.0/
+
+tep_kieng.jpg — Atulbhats, CC BY-SA 4.0
+https://commons.wikimedia.org/wiki/File:RedCherryShrimp.jpg
+https://creativecommons.org/licenses/by-sa/4.0/
