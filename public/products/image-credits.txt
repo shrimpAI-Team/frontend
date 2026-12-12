@@ -24,3 +24,26 @@ https://creativecommons.org/licenses/by-sa/4.0/
 tep_kieng.jpg — Atulbhats, CC BY-SA 4.0
 https://commons.wikimedia.org/wiki/File:RedCherryShrimp.jpg
 https://creativecommons.org/licenses/by-sa/4.0/
+
+Local training samples (illustrative product gallery)
+tep_kieng-detail-1.jpg — ai-engine/datasets_curated_v1/train/tep_kieng/image_00038.jpg
+tep_kieng-detail-2.jpg — ai-engine/datasets_curated_v1/train/tep_kieng/image_00053.jpg
+tep_kieng-detail-3.jpg — ai-engine/datasets_curated_v1/train/tep_kieng/image_00126.jpg
+the_chan_trang-detail-1.jpg — ai-engine/datasets_curated_v1/train/the_chan_trang/image_00232.jpg
+the_chan_trang-detail-2.jpg — ai-engine/datasets_curated_v1/train/the_chan_trang/image_00323.jpg
+the_chan_trang-detail-3.jpg — ai-engine/datasets_curated_v1/train/the_chan_trang/image_01396.jpg
+tom_cang_xanh-detail-1.jpg — ai-engine/datasets_curated_v1/train/tom_cang_xanh/image_00395.jpg
+tom_cang_xanh-detail-2.jpg — ai-engine/datasets_curated_v1/train/tom_cang_xanh/image_00478.jpg
+tom_cang_xanh-detail-3.jpg — ai-engine/datasets_curated_v1/train/tom_cang_xanh/image_00517.jpg
+tom_dat-detail-1.jpg — ai-engine/datasets_curated_v1/train/tom_dat/image_00547.jpg
+tom_dat-detail-2.jpg — ai-engine/datasets_curated_v1/train/tom_dat/image_00570.jpg
+tom_dat-detail-3.jpg — ai-engine/datasets_curated_v1/train/tom_dat/image_01453.jpg
+tom_hum-detail-1.jpg — ai-engine/datasets_curated_v1/train/tom_hum/image_00698.jpg
+tom_hum-detail-2.jpg — ai-engine/datasets_curated_v1/train/tom_hum/image_00751.jpg
+tom_hum-detail-3.jpg — ai-engine/datasets_curated_v1/train/tom_hum/image_00792.jpg
+tom_su-detail-1.jpg — ai-engine/datasets_curated_v1/train/tom_su/image_00972.jpg
+tom_su-detail-2.jpg — ai-engine/datasets_curated_v1/train/tom_su/image_01092.jpg
+tom_su-detail-3.jpg — ai-engine/datasets_curated_v1/train/tom_su/image_01587.jpg
+tom_tit-detail-1.jpg — ai-engine/datasets_curated_v1/train/tom_tit/image_01179.jpg
+tom_tit-detail-2.jpg — ai-engine/datasets_curated_v1/train/tom_tit/image_01202.jpg
+tom_tit-detail-3.jpg — ai-engine/datasets_curated_v1/train/tom_tit/image_01303.jpg

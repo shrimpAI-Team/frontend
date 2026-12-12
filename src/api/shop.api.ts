@@ -10,7 +10,9 @@ export interface ShopProduct {
   scientificName: string;
   description: string;
   image: string | null;
+  gallery?: { slot: number; url: string }[];
   unit: "kg" | "con";
+  stockQuantity: number;
   variants: { size: ShrimpSize; price: number }[];
 }
 
@@ -59,11 +61,41 @@ export const shopApi = {
     (await api.get<CartItem[]>("/shrimp-shop/cart", { signal })).data,
   addCartItem: async (item: CartItem) =>
     (await api.post<CartItem[]>("/shrimp-shop/cart", item)).data,
-  removeCartItem: async ({ productId, size, condition }: CartItem) =>
+  adjustCartItem: async (
+    { productId, size, condition }: CartItem,
+    delta: -1 | 1,
+  ) =>
     (
-      await api.delete<CartItem[]>(
-        `/shrimp-shop/cart/${encodeURIComponent(productId)}/${size}/${condition}`,
-      )
+      await api.patch<CartItem[]>("/shrimp-shop/cart", {
+        productId,
+        size,
+        condition,
+        delta,
+      })
+    ).data,
+  setCartQuantity: async (
+    { productId, size, condition }: CartItem,
+    quantity: number,
+  ) =>
+    (
+      await api.put<CartItem[]>("/shrimp-shop/cart", {
+        productId,
+        size,
+        condition,
+        quantity,
+      })
+    ).data,
+  changeCartSize: async (
+    { productId, size, condition }: CartItem,
+    newSize: ShrimpSize,
+  ) =>
+    (
+      await api.patch<CartItem[]>("/shrimp-shop/cart/size", {
+        productId,
+        size,
+        condition,
+        newSize,
+      })
     ).data,
   deliveryQuote: async (address: string, hasLive: boolean) =>
     (

@@ -67,9 +67,22 @@ function orderRequestId() {
 }
 
 function productImage(product: ShopProduct) {
-  return product.image?.startsWith("/shrimp-shop/")
-    ? `${getApiBaseUrl().replace(/\/$/, "")}${product.image}`
-    : (product.image ?? "/Logo.png");
+  return imageUrl(product.image ?? "/Logo.png");
+}
+
+function imageUrl(url: string) {
+  return url.startsWith("/shrimp-shop/")
+    ? `${getApiBaseUrl().replace(/\/$/, "")}${url}`
+    : url;
+}
+
+function averageProductPrice(product: ShopProduct): number | null {
+  return product.variants.length
+    ? Math.round(
+        product.variants.reduce((sum, variant) => sum + variant.price, 0) /
+          product.variants.length,
+      )
+    : null;
 }
 
 function ProductCard({
@@ -81,60 +94,132 @@ function ProductCard({
   suggested: boolean;
   search: string;
 }) {
-  const averagePrice = product.variants.length
-    ? Math.round(
-        product.variants.reduce((sum, variant) => sum + variant.price, 0) /
-          product.variants.length,
-      )
-    : null;
-  return (
-    <article
-      className={`${card} overflow-hidden transition-shadow hover:shadow-lg`}
-    >
-      <Link
-        to={{ pathname: `/products/${product.id}`, search }}
-        className="group flex h-full flex-col rounded-2xl focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-teal-600"
-        aria-label={`Xem chi tiết ${product.name}`}
-      >
-        <div className="relative aspect-[4/3] overflow-hidden bg-slate-100 dark:bg-slate-800">
-          <img
-            src={productImage(product)}
-            alt=""
-            loading="lazy"
-            className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105 motion-reduce:transform-none"
-          />
-          {suggested && (
-            <span className="absolute left-2 top-2 rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-teal-800 shadow-sm">
-              Theo kết quả nhận diện
-            </span>
-          )}
-        </div>
-        <div className="flex flex-1 flex-col p-3 sm:p-4">
-          <h2 className="font-bold leading-tight group-hover:text-teal-700 dark:group-hover:text-teal-300 sm:text-lg">
-            {product.name}
-          </h2>
-          <p className="mt-1 text-xs italic text-slate-500 dark:text-slate-400">
-            {product.scientificName}
-          </p>
-          <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-4 text-sm">
-            {averagePrice !== null ? (
+  const averagePrice = averageProductPrice(product);
+  const soldOut = product.stockQuantity <= 0;
+  const content = (
+    <>
+      <div className="relative aspect-[4/3] overflow-hidden bg-slate-100 dark:bg-slate-800">
+        <img
+          src={productImage(product)}
+          alt=""
+          loading="lazy"
+          className={`h-full w-full object-cover ${soldOut ? "opacity-65 grayscale" : "transition-transform duration-300 group-hover:scale-105 motion-reduce:transform-none"}`}
+        />
+        {soldOut && (
+          <span className="absolute inset-x-0 bottom-0 bg-slate-900/75 py-2 text-center text-sm font-bold text-white">
+            Hết hàng
+          </span>
+        )}
+        {suggested && (
+          <span className="absolute left-2 top-2 rounded-full bg-white px-2.5 py-1 text-xs font-semibold text-teal-800 shadow-sm">
+            Theo kết quả nhận diện
+          </span>
+        )}
+      </div>
+      <div className="flex flex-1 flex-col p-3 sm:p-4">
+        <h2 className="font-bold leading-tight group-hover:text-teal-700 dark:group-hover:text-teal-300 sm:text-lg">
+          {product.name}
+        </h2>
+        <p className="mt-1 text-xs italic text-slate-500 dark:text-slate-400">
+          {product.scientificName}
+        </p>
+        <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-4 text-sm">
+          {averagePrice !== null ? (
+            <div className="space-y-0.5">
               <p className="font-bold text-teal-800 dark:text-teal-300">
                 {currency.format(averagePrice)}{" "}
                 <span className="font-normal">/ {product.unit}</span>
               </p>
-            ) : (
-              <p className="text-slate-600 dark:text-slate-400">Chỉ tra cứu</p>
-            )}
+              {!soldOut && (
+                <p className="text-xs text-slate-600 tabular-nums dark:text-slate-400">
+                  Còn {product.stockQuantity.toLocaleString("vi-VN")}{" "}
+                  {product.unit}
+                </p>
+              )}
+            </div>
+          ) : (
+            <p className="text-slate-600 dark:text-slate-400">Chỉ tra cứu</p>
+          )}
+          {!soldOut && (
             <span
               className="font-medium text-slate-600 group-hover:text-teal-700 dark:text-slate-300"
               aria-hidden="true"
             >
               Chi tiết →
             </span>
-          </div>
+          )}
         </div>
-      </Link>
+      </div>
+    </>
+  );
+  return (
+    <article
+      className={`${card} overflow-hidden ${soldOut ? "bg-slate-50 text-slate-600 dark:bg-slate-900 dark:text-slate-300" : "transition-shadow hover:shadow-lg"}`}
+    >
+      {soldOut ? (
+        <div className="flex h-full flex-col">{content}</div>
+      ) : (
+        <Link
+          to={{ pathname: `/products/${product.id}`, search }}
+          className="group flex h-full flex-col rounded-2xl focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-teal-600"
+          aria-label={`Xem chi tiết ${product.name}`}
+        >
+          {content}
+        </Link>
+      )}
     </article>
+  );
+}
+
+function ProductGallery({ product }: { product: ShopProduct }) {
+  const [selectedSlot, setSelectedSlot] = useState(0);
+  const main = { slot: 0, url: productImage(product) };
+  const images = [
+    ...(product.image ? [main] : []),
+    ...(product.gallery ?? []).map(({ slot, url }) => ({
+      slot,
+      url: imageUrl(url),
+    })),
+  ];
+  const selected =
+    images.find(({ slot }) => slot === selectedSlot) ?? images[0] ?? main;
+
+  return (
+    <figure className="min-w-0">
+      <div className="aspect-[4/3] overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-800">
+        <img
+          key={selected.url}
+          src={selected.url}
+          alt={`${product.name} · ${selected.slot ? `Ảnh phụ ${selected.slot}` : "Ảnh chính"}`}
+          className="h-full w-full object-contain"
+        />
+      </div>
+      {images.length > 1 && (
+        <div
+          role="group"
+          aria-label="Chọn ảnh sản phẩm"
+          className="mt-3 grid max-w-md grid-cols-4 gap-2 sm:gap-3"
+        >
+          {images.map(({ slot, url }) => (
+            <button
+              key={slot}
+              type="button"
+              aria-label={slot ? `Xem ảnh phụ ${slot}` : "Xem ảnh chính"}
+              aria-pressed={selected.slot === slot}
+              onClick={() => setSelectedSlot(slot)}
+              className="aspect-square overflow-hidden rounded-lg border-2 border-slate-200 bg-slate-100 transition-colors hover:border-teal-500 aria-pressed:border-teal-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 dark:border-slate-700 dark:bg-slate-800 dark:aria-pressed:border-teal-400"
+            >
+              <img
+                src={url}
+                alt=""
+                loading="lazy"
+                className="h-full w-full object-cover"
+              />
+            </button>
+          ))}
+        </div>
+      )}
+    </figure>
   );
 }
 
@@ -159,19 +244,22 @@ function ProductDetail({
   const variant = product.variants.find((entry) => entry.size === size);
   const details = shopSpecies[product.id];
   const description = product.description;
+  const soldOut = product.stockQuantity <= 0;
+  const maxQuantity = Math.min(99, product.stockQuantity);
+  let quantityError = "";
+  if (!Number.isInteger(quantity) || quantity < 1) {
+    quantityError = `Vui lòng nhập số nguyên từ 1 ${product.unit} trở lên.`;
+  } else if (quantity > maxQuantity) {
+    quantityError =
+      product.stockQuantity <= 99
+        ? `Sản phẩm chỉ còn ${product.stockQuantity} ${product.unit}. Vui lòng giảm số lượng.`
+        : `Bạn có thể mua tối đa ${maxQuantity} ${product.unit} cho mỗi lựa chọn.`;
+  }
 
   return (
     <article className="space-y-6">
       <div className={`${card} grid gap-5 p-4 sm:p-6 lg:grid-cols-2 lg:gap-8`}>
-        <figure className="min-w-0">
-          <div className="flex aspect-[4/3] items-center justify-center overflow-hidden rounded-xl bg-slate-100 dark:bg-slate-800">
-            <img
-              src={productImage(product)}
-              alt={`Ảnh minh họa ${product.name}`}
-              className="h-full w-full object-contain"
-            />
-          </div>
-        </figure>
+        <ProductGallery key={product.id} product={product} />
         <div className="min-w-0 space-y-4">
           <div>
             <h1 className="text-3xl font-black tracking-tight sm:text-4xl">
@@ -186,11 +274,13 @@ function ProductDetail({
               {description}
             </p>
           )}
-          {variant ? (
+          {variant && !soldOut ? (
             <form
+              noValidate
               className="space-y-4 border-t border-slate-200 pt-4 dark:border-slate-800"
               onSubmit={(event) => {
                 event.preventDefault();
+                if (quantityError || saving) return;
                 const submitter = (event.nativeEvent as SubmitEvent).submitter;
                 add(
                   { productId: product.id, size, condition, quantity },
@@ -265,7 +355,11 @@ function ProductDetail({
                     required
                     type="number"
                     min={1}
-                    max={99}
+                    max={maxQuantity}
+                    aria-invalid={Boolean(quantityError)}
+                    aria-describedby={
+                      quantityError ? "product-quantity-error" : undefined
+                    }
                     value={quantity || ""}
                     onChange={(event) =>
                       setQuantity(Number(event.target.value))
@@ -273,21 +367,30 @@ function ProductDetail({
                     className={`${input} block max-w-24`}
                   />
                 </label>
-                <p className="font-semibold">
-                  Tạm tính {currency.format(variant.price * quantity)}
-                </p>
+                {!quantityError && (
+                  <p className="font-semibold">
+                    Tạm tính {currency.format(variant.price * quantity)}
+                  </p>
+                )}
               </div>
+              <p
+                id="product-quantity-error"
+                aria-live="polite"
+                className="text-sm text-rose-700 empty:hidden dark:text-rose-300"
+              >
+                {quantityError}
+              </p>
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <button
                   className="flex-1 rounded-xl border border-teal-700 px-4 py-2.5 text-sm font-semibold text-teal-800 hover:bg-teal-50 disabled:opacity-50 dark:text-teal-300 dark:hover:bg-teal-950"
-                  disabled={saving}
+                  disabled={saving || Boolean(quantityError)}
                 >
                   Thêm vào giỏ
                 </button>
                 <button
                   value="buy"
                   className={`${primary} flex-1`}
-                  disabled={saving}
+                  disabled={saving || Boolean(quantityError)}
                 >
                   Mua ngay
                 </button>
@@ -295,7 +398,7 @@ function ProductDetail({
             </form>
           ) : (
             <p className="rounded-xl bg-slate-100 p-3 text-sm font-medium text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-              Sản phẩm hiện chưa mở bán.
+              {soldOut ? "Hết hàng" : "Sản phẩm hiện chưa mở bán."}
             </p>
           )}
         </div>
@@ -378,13 +481,64 @@ function OrderSummary({ order }: { order: ShopOrder }) {
   );
 }
 
+function CartQuantityInput({
+  quantity,
+  label,
+  unit,
+  onSave,
+}: {
+  quantity: number;
+  label: string;
+  unit: string;
+  onSave: (value: number) => Promise<void>;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+
+  async function commit() {
+    if (draft === null || draft === "" || Number(draft) === quantity) {
+      setDraft(null);
+      return;
+    }
+    await onSave(Number(draft));
+    setDraft(null);
+  }
+
+  return (
+    <input
+      type="text"
+      inputMode="numeric"
+      aria-label={`Số lượng ${label} (${unit})`}
+      maxLength={2}
+      size={2}
+      value={draft ?? String(quantity)}
+      onFocus={(event) => event.currentTarget.select()}
+      onChange={(event) => {
+        if (/^\d{0,2}$/.test(event.target.value)) setDraft(event.target.value);
+      }}
+      onBlur={() => void commit()}
+      onKeyDown={(event) => {
+        if (event.key === "Enter") {
+          event.preventDefault();
+          event.currentTarget.blur();
+        }
+        if (event.key === "Escape") setDraft(null);
+      }}
+      className="h-9 w-12 border-x border-slate-300 bg-transparent px-1 text-center focus:outline-2 focus:-outline-offset-2 focus:outline-teal-600 dark:border-slate-700"
+    />
+  );
+}
+
 export default function ProductsPage() {
   const [params] = useSearchParams();
   const { productId } = useParams();
   const navigate = useNavigate();
   const [catalog, setCatalog] = useState<ShopCatalog>();
+  const [priceSort, setPriceSort] = useState("default");
   const [orders, setOrders] = useState<ShopOrder[]>([]);
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [selectedItems, setSelectedItems] = useState<Set<string>>(
+    () => new Set(),
+  );
   const [cartLoading, setCartLoading] = useState(true);
   const [cartSaving, setCartSaving] = useState(false);
   const [cartError, setCartError] = useState("");
@@ -449,11 +603,23 @@ export default function ProductsPage() {
   const search = suggestions
     ? `?species=${encodeURIComponent(suggestions)}`
     : "";
-  const products = [...(catalog?.products ?? [])].sort(
-    (a, b) => Number(suggested.has(b.id)) - Number(suggested.has(a.id)),
-  );
+  const products = [...(catalog?.products ?? [])].sort((a, b) => {
+    if (priceSort === "default") {
+      return Number(suggested.has(b.id)) - Number(suggested.has(a.id));
+    }
+
+    const first = averageProductPrice(a);
+    const second = averageProductPrice(b);
+    if (first === null || second === null) {
+      return Number(first === null) - Number(second === null);
+    }
+    return priceSort === "ascending" ? first - second : second - first;
+  });
   const currentProduct = products.find(({ id }) => id === productId);
   const cartUrl = `/products${search ? `${search}&` : "?"}view=cart`;
+  const checkoutUrl = cartUrl.replace(/view=cart$/, "view=checkout");
+  const inCheckout = view === "checkout";
+  const inCart = view === "cart" || inCheckout;
   const ordersUrl = `/products${search ? `${search}&` : "?"}view=orders`;
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -465,11 +631,31 @@ export default function ProductsPage() {
     const variant = product?.variants.find(({ size }) => size === item.size);
     return product && variant ? [{ item, product, price: variant.price }] : [];
   });
-  const total = lines.reduce(
+  const availableLines = lines.filter(
+    ({ item, product }) => item.quantity <= product.stockQuantity,
+  );
+  const selectedLines = availableLines.filter(({ item }) =>
+    selectedItems.has(sku(item)),
+  );
+  const itemsToOrder = selectedLines.map(({ item }) => item);
+  const allSelected =
+    availableLines.length > 0 && selectedLines.length === availableLines.length;
+  const selectedQuantities = new Map<string, number>();
+  for (const { item } of selectedLines) {
+    selectedQuantities.set(
+      item.productId,
+      (selectedQuantities.get(item.productId) ?? 0) + item.quantity,
+    );
+  }
+  const insufficientSelection = selectedLines.some(
+    ({ product }) =>
+      (selectedQuantities.get(product.id) ?? 0) > product.stockQuantity,
+  );
+  const total = selectedLines.reduce(
     (sum, { item, price }) => sum + item.quantity * price,
     0,
   );
-  const hasLive = cart.some(({ condition }) => condition === "live");
+  const hasLive = itemsToOrder.some(({ condition }) => condition === "live");
   const activeQuote =
     quote?.address === address.trim() && quote.hasLive === hasLive
       ? quote
@@ -515,7 +701,12 @@ export default function ProductsPage() {
       setNotice(
         `Đã thêm ${product?.name} cỡ ${sizeNames[item.size].toLowerCase()} · ${conditionName(item.condition)} vào giỏ.`,
       );
-      if (openCheckout) navigate(cartUrl);
+      if (openCheckout) {
+        setSelectedItems(new Set([sku(item)]));
+        setQuote(null);
+        setCheckoutError("");
+        navigate(cartUrl);
+      }
     } catch (error) {
       setNotice(apiError(error, "Không thêm được sản phẩm vào giỏ."));
     } finally {
@@ -523,22 +714,70 @@ export default function ProductsPage() {
     }
   }
 
-  async function remove(item: CartItem) {
+  function changeSelection(next: Set<string>) {
+    setSelectedItems(next);
+    setConfirmed(undefined);
+    setQuote(null);
+    setCheckoutError("");
+  }
+
+  async function updateCart(
+    update: () => Promise<CartItem[]>,
+    moved?: { from: string; to: string },
+  ) {
     if (cartSaving || saving) return;
     setCartSaving(true);
     setCheckoutError("");
     try {
-      setCart(await shopApi.removeCartItem(item));
+      const updated = await update();
+      setCart(updated);
+      const remaining = new Set(updated.map(sku));
+      const next = new Set(
+        [...selectedItems].filter((key) => remaining.has(key)),
+      );
+      if (moved && selectedItems.has(moved.from) && remaining.has(moved.to))
+        next.add(moved.to);
+      changeSelection(next);
     } catch (error) {
-      setCheckoutError(apiError(error, "Không xóa được sản phẩm khỏi giỏ."));
+      if (isAxiosError(error) && error.response?.status === 409)
+        await retryCart();
+      setCheckoutError(
+        apiError(error, "Không cập nhật được sản phẩm trong giỏ."),
+      );
     } finally {
       setCartSaving(false);
     }
   }
 
+  function adjustQuantity(
+    item: CartItem,
+    change: { delta: -1 | 1 } | { quantity: number },
+  ) {
+    return updateCart(() =>
+      "delta" in change
+        ? shopApi.adjustCartItem(item, change.delta)
+        : shopApi.setCartQuantity(item, change.quantity),
+    );
+  }
+
+  function changeSize(item: CartItem, size: ShrimpSize) {
+    if (item.size === size) return;
+    void updateCart(() => shopApi.changeCartSize(item, size), {
+      from: sku(item),
+      to: sku({ ...item, size }),
+    });
+  }
+
   async function checkout(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving || cartSaving || cartLoading || cartError || !cart.length)
+    if (
+      saving ||
+      cartSaving ||
+      cartLoading ||
+      cartError ||
+      !itemsToOrder.length ||
+      insufficientSelection
+    )
       return;
     if (!activeQuote || activeQuote.expiresAt <= Date.now()) {
       setQuote(null);
@@ -551,7 +790,7 @@ export default function ProductsPage() {
       phone: String(form.get("phone")).trim(),
       address: address.trim(),
       paymentMethod,
-      items: cart,
+      items: itemsToOrder,
       expectedTotal: total + activeQuote.shippingFee,
     };
     const payload = JSON.stringify(data);
@@ -571,7 +810,11 @@ export default function ProductsPage() {
         order,
         ...current.filter((entry) => entry.id !== order.id),
       ]);
-      const purchased = new Map(cart.map((item) => [sku(item), item.quantity]));
+      const purchased = new Map(
+        itemsToOrder.map((item) => [sku(item), item.quantity]),
+      );
+      setSelectedItems(new Set());
+      navigate(cartUrl, { replace: true });
       setCart((current) =>
         current.flatMap((item) => {
           const quantity = item.quantity - (purchased.get(sku(item)) ?? 0);
@@ -613,9 +856,7 @@ export default function ProductsPage() {
         <Link
           to={{ pathname: "/products", search }}
           aria-current={
-            !productId && view !== "orders" && view !== "cart"
-              ? "page"
-              : undefined
+            !productId && view !== "orders" && !inCart ? "page" : undefined
           }
           className={shopNavButton}
         >
@@ -660,7 +901,7 @@ export default function ProductsPage() {
           </Link>
           <Link
             to={cartUrl}
-            aria-current={view === "cart" ? "page" : undefined}
+            aria-current={inCart ? "page" : undefined}
             aria-label={`Giỏ hàng (${cart.length})`}
             className={shopNavButton}
           >
@@ -728,16 +969,25 @@ export default function ProductsPage() {
             <h1 className="text-xl font-bold">Không tìm thấy sản phẩm</h1>
           </section>
         ) : (
-          view !== "cart" &&
+          !inCart &&
           view !== "orders" && (
             <section aria-label="Danh mục">
               <div className="mb-5 flex flex-wrap items-end justify-between gap-2">
                 <h1 className="text-3xl font-black tracking-tight sm:text-4xl">
                   Sản phẩm tôm
                 </h1>
-                <p className="text-sm text-slate-500 dark:text-slate-400">
-                  {products.length} loại · Giá trung bình
-                </p>
+                <label className="flex flex-wrap items-center gap-2 text-sm font-medium">
+                  Sắp xếp theo giá
+                  <select
+                    value={priceSort}
+                    onChange={(event) => setPriceSort(event.target.value)}
+                    className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-teal-600 dark:border-slate-700 dark:bg-slate-900"
+                  >
+                    <option value="default">Mặc định</option>
+                    <option value="ascending">Thấp đến cao</option>
+                    <option value="descending">Cao đến thấp</option>
+                  </select>
+                </label>
               </div>
               <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4 sm:gap-5">
                 {products.map((product) => (
@@ -752,9 +1002,28 @@ export default function ProductsPage() {
             </section>
           )
         ))}
-      {!productId && view === "cart" && (
+      {!productId && inCart && (
         <section id="cart" className={`${card} mx-auto max-w-2xl p-5 sm:p-7`}>
-          <h1 className="mb-4 text-2xl font-bold">Giỏ hàng</h1>
+          <h1 className="mb-4 text-2xl font-bold">
+            {inCheckout ? "Thông tin giao hàng" : "Giỏ hàng"}
+          </h1>
+          {insufficientSelection && (
+            <p
+              role="alert"
+              className="mt-3 text-sm text-rose-700 dark:text-rose-300"
+            >
+              Tổng số lượng đã chọn của một sản phẩm vượt tồn kho. Hãy giảm số
+              lượng hoặc bỏ chọn bớt.
+            </p>
+          )}
+          {inCheckout && (
+            <Link
+              to={cartUrl}
+              className="mb-4 inline-block text-sm font-semibold text-teal-800 underline dark:text-teal-300"
+            >
+              Quay lại giỏ hàng
+            </Link>
+          )}
           {confirmed ? (
             <OrderSummary order={confirmed} />
           ) : cartLoading ? (
@@ -763,6 +1032,7 @@ export default function ProductsPage() {
             </p>
           ) : (
             !cartError &&
+            !inCheckout &&
             !lines.length && (
               <p className="text-sm text-slate-500">Giỏ hàng đang trống.</p>
             )
@@ -775,7 +1045,164 @@ export default function ProductsPage() {
               {checkoutError}
             </p>
           )}
-          {lines.length > 0 && (
+          {!inCheckout && lines.length > 0 && (
+            <fieldset
+              disabled={
+                saving || cartSaving || cartLoading || Boolean(cartError)
+              }
+              className="space-y-4"
+            >
+              <label className="flex items-center gap-3 border-b border-slate-200 pb-3 text-sm font-semibold dark:border-slate-800">
+                <input
+                  type="checkbox"
+                  className="size-4 shrink-0 accent-teal-700"
+                  checked={allSelected}
+                  disabled={!availableLines.length}
+                  onChange={(event) =>
+                    changeSelection(
+                      new Set(
+                        event.target.checked
+                          ? availableLines.map(({ item }) => sku(item))
+                          : [],
+                      ),
+                    )
+                  }
+                />
+                Chọn tất cả
+              </label>
+              <ul className="divide-y divide-slate-200 dark:divide-slate-800">
+                {lines.map(({ item, product, price }) => {
+                  const key = sku(item);
+                  const label = `${product.name} · ${sizeNames[item.size]} · ${conditionName(item.condition)}`;
+                  return (
+                    <li
+                      className="flex items-start gap-3 py-3 text-sm"
+                      key={key}
+                    >
+                      <input
+                        type="checkbox"
+                        aria-label={`Chọn ${label}`}
+                        className="mt-1 size-4 shrink-0 accent-teal-700"
+                        checked={
+                          item.quantity <= product.stockQuantity &&
+                          selectedItems.has(key)
+                        }
+                        disabled={item.quantity > product.stockQuantity}
+                        onChange={(event) => {
+                          const next = new Set(selectedItems);
+                          if (event.target.checked) next.add(key);
+                          else next.delete(key);
+                          changeSelection(next);
+                        }}
+                      />
+                      <Link
+                        to={{ pathname: `/products/${product.id}`, search }}
+                        className="shrink-0 rounded-lg focus-visible:outline-2 focus-visible:outline-teal-600"
+                        aria-label={`Xem chi tiết ${product.name}`}
+                      >
+                        <img
+                          src={productImage(product)}
+                          alt=""
+                          loading="lazy"
+                          className="size-14 rounded-lg bg-slate-100 object-cover sm:size-20 dark:bg-slate-800"
+                        />
+                      </Link>
+                      <div className="flex min-w-0 flex-1 flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0 break-words">
+                          <p className="font-semibold">{label}</p>
+                          <p>{currency.format(item.quantity * price)}</p>
+                          {item.quantity > product.stockQuantity && (
+                            <p className="font-semibold text-slate-500 dark:text-slate-400">
+                              {product.stockQuantity === 0
+                                ? "Hết hàng"
+                                : `Chỉ còn ${product.stockQuantity} ${product.unit}`}
+                            </p>
+                          )}
+                          <div
+                            role="group"
+                            aria-label={`Cỡ tôm cho ${label}`}
+                            className="mt-2 flex flex-wrap gap-1.5"
+                          >
+                            {product.variants.map(({ size }) => (
+                              <button
+                                key={size}
+                                type="button"
+                                aria-pressed={item.size === size}
+                                disabled={product.stockQuantity <= 0}
+                                onClick={() => changeSize(item, size)}
+                                className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-medium hover:border-teal-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 aria-pressed:border-teal-600 aria-pressed:bg-teal-50 aria-pressed:text-teal-900 dark:border-slate-700 dark:aria-pressed:border-teal-500 dark:aria-pressed:bg-teal-950 dark:aria-pressed:text-teal-100"
+                              >
+                                {sizeNames[size]}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+                        <div
+                          role="group"
+                          aria-label={`Số lượng ${label}`}
+                          className="inline-flex shrink-0 items-center overflow-hidden rounded-lg border border-slate-300 tabular-nums dark:border-slate-700"
+                        >
+                          <button
+                            type="button"
+                            aria-label={`Giảm số lượng ${label}`}
+                            className="size-9 text-lg hover:bg-teal-50 disabled:opacity-50 dark:hover:bg-teal-950"
+                            onClick={() => adjustQuantity(item, { delta: -1 })}
+                          >
+                            −
+                          </button>
+                          <CartQuantityInput
+                            quantity={item.quantity}
+                            label={label}
+                            unit={product.unit}
+                            onSave={(quantity) =>
+                              adjustQuantity(item, { quantity })
+                            }
+                          />
+                          <button
+                            type="button"
+                            aria-label={`Tăng số lượng ${label}`}
+                            className="size-9 text-lg hover:bg-teal-50 disabled:opacity-50 dark:hover:bg-teal-950"
+                            disabled={
+                              item.quantity >=
+                              Math.min(99, product.stockQuantity)
+                            }
+                            onClick={() => adjustQuantity(item, { delta: 1 })}
+                          >
+                            +
+                          </button>
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+                <p aria-live="polite" className="font-semibold">
+                  Tạm tính ({selectedLines.length} mục) {currency.format(total)}
+                </p>
+                <button
+                  type="button"
+                  className={primary}
+                  disabled={!selectedLines.length || insufficientSelection}
+                  onClick={() => {
+                    setCheckoutError("");
+                    navigate(checkoutUrl);
+                  }}
+                >
+                  Đặt hàng
+                </button>
+              </div>
+            </fieldset>
+          )}
+          {inCheckout &&
+            !cartLoading &&
+            !cartError &&
+            !selectedLines.length && (
+              <p className="text-sm text-slate-500">
+                Hãy quay lại giỏ hàng để chọn sản phẩm cần đặt.
+              </p>
+            )}
+          {inCheckout && selectedLines.length > 0 && (
             <form ref={formRef} onSubmit={checkout}>
               <fieldset
                 disabled={
@@ -788,29 +1215,17 @@ export default function ProductsPage() {
                 className="space-y-4"
               >
                 <ul className="divide-y divide-slate-200 dark:divide-slate-800">
-                  {lines.map(({ item, product, price }) => (
+                  {selectedLines.map(({ item, product, price }) => (
                     <li
-                      className="flex items-start justify-between gap-2 py-3 text-sm"
+                      className="flex flex-wrap items-start justify-between gap-2 py-2 text-sm"
                       key={sku(item)}
                     >
-                      <div>
-                        <p className="font-semibold">
-                          {product.name} · {sizeNames[item.size]} ·{" "}
-                          {conditionName(item.condition)}
-                        </p>
-                        <p>
-                          {item.quantity} {product.unit} ·{" "}
-                          {currency.format(item.quantity * price)}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        className="text-rose-700 underline dark:text-rose-400"
-                        onClick={() => remove(item)}
-                        aria-label={`Xóa ${product.name} cỡ ${sizeNames[item.size]} · ${conditionName(item.condition)}`}
-                      >
-                        Xóa
-                      </button>
+                      <span>
+                        {product.name} · {sizeNames[item.size]} ·{" "}
+                        {conditionName(item.condition)} · {item.quantity}{" "}
+                        {product.unit}
+                      </span>
+                      <strong>{currency.format(item.quantity * price)}</strong>
                     </li>
                   ))}
                 </ul>
@@ -906,8 +1321,11 @@ export default function ProductsPage() {
                     )}
                   </select>
                 </label>
-                <button className={`${primary} w-full`} disabled={!activeQuote}>
-                  {saving ? "Đang đặt hàng…" : "Đặt hàng"}
+                <button
+                  className={`${primary} w-full`}
+                  disabled={!activeQuote || insufficientSelection}
+                >
+                  {saving ? "Đang đặt hàng…" : "Xác nhận đặt hàng"}
                 </button>
               </fieldset>
             </form>
