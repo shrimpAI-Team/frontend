@@ -3,6 +3,7 @@ import { api } from "../lib/api";
 export type ShrimpSize = "small" | "medium" | "adult";
 export type ShrimpCondition = "live" | "frozen";
 export type PaymentMethod = "COD" | "BANK_TRANSFER";
+export type DeliveryResponse = "RECEIVED" | "UNABLE_TO_RECEIVE";
 
 export interface ShopProduct {
   id: string;
@@ -28,11 +29,16 @@ export interface ShopOrder {
   code: string;
   total: number;
   shippingFee: number | null;
+  deliveryResponse?: DeliveryResponse | null;
+  deliveryReason?: string | null;
+  deliveryRespondedAt?: string | null;
+  closedAt?: string | null;
   paymentMethod: PaymentMethod;
   bankAccount: { bank: string; number: string; holder: string } | null;
   items: (Omit<CartItem, "condition"> & {
     condition?: ShrimpCondition;
     name: string;
+    image?: string | null;
     unit: string;
     unitPrice: number;
   })[];
@@ -43,20 +49,31 @@ export interface ShopCatalog {
   products: ShopProduct[];
   bankTransferAvailable: boolean;
   maxLiveKm: number | null;
+  addressSearchEnabled?: boolean;
+}
+
+export interface AddressSuggestion {
+  placeId: string;
+  address: string;
 }
 
 export interface DeliveryQuote {
   shippingFee: number;
-  distanceMeters: number;
+  distanceMeters?: number;
+  destinationPlaceId?: string;
   expiresAt: number;
   token: string;
 }
 
 export const shopApi = {
+  storeAddress: async (signal: AbortSignal) =>
+    (await api.get<{ address: string }>("/shrimp-shop/store-address", { signal })).data.address,
   catalog: async (signal?: AbortSignal) =>
     (await api.get<ShopCatalog>("/shrimp-shop/products", { signal })).data,
   orders: async (signal: AbortSignal) =>
     (await api.get<ShopOrder[]>("/shrimp-shop/orders", { signal })).data,
+  respondToDelivery: async (id: string, response: DeliveryResponse, reason?: string) =>
+    (await api.patch<ShopOrder>(`/shrimp-shop/orders/${encodeURIComponent(id)}/delivery-response`, { response, reason })).data,
   cart: async (signal?: AbortSignal) =>
     (await api.get<CartItem[]>("/shrimp-shop/cart", { signal })).data,
   addCartItem: async (item: CartItem) =>
@@ -97,12 +114,20 @@ export const shopApi = {
         newSize,
       })
     ).data,
-  deliveryQuote: async (address: string, hasLive: boolean) =>
+  addressSuggestions: async (input: string, signal: AbortSignal) =>
+    (
+      await api.post<AddressSuggestion[]>(
+        "/shrimp-shop/address-suggestions",
+        { input },
+        { signal },
+      )
+    ).data,
+  deliveryQuote: async (address: string, hasLive: boolean, signal?: AbortSignal) =>
     (
       await api.post<DeliveryQuote>("/shrimp-shop/delivery-quote", {
         address,
         hasLive,
-      })
+      }, { signal })
     ).data,
   order: async (data: {
     requestId: string;

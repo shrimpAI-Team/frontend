@@ -1,4 +1,4 @@
-import { NavLink, Outlet, useNavigate, Link } from "react-router-dom";
+import { NavLink, Outlet, useNavigate, useLocation, Link } from "react-router-dom";
 import { useState, useEffect } from "react";
 import { useAuthStore } from "../../store/auth.store";
 import { useThemeStore } from "../../store/theme.store";
@@ -6,6 +6,7 @@ import { useI18nStore } from "../../store/i18n.store";
 import { Alert } from "../ui/Alert";
 import { AnalysisModal } from "../ui/AnalysisModal";
 import logoImg from "../../assets/Logo.png";
+import { shopApi } from "../../api/shop.api";
 
 export function AppLayout() {
   const { user, notice, setNotice, logout } = useAuthStore();
@@ -14,7 +15,9 @@ export function AppLayout() {
   const [open, setOpen] = useState(false);
   const [isAnalysisModalOpen, setIsAnalysisModalOpen] = useState(false);
   const [avatarError, setAvatarError] = useState(false);
+  const [storeAddress, setStoreAddress] = useState("");
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const isAdmin = user?.role === "ADMIN";
   const desktopHeader = isAdmin ? "2xl:flex" : "xl:flex";
   const compactHeader = isAdmin ? "2xl:hidden" : "xl:hidden";
@@ -23,6 +26,16 @@ export function AppLayout() {
   useEffect(() => {
     setAvatarError(false);
   }, [user?.avatarUrl]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    shopApi.storeAddress(controller.signal).then((address) => {
+      if (!controller.signal.aborted) setStoreAddress(address);
+    }).catch(() => {
+      // Keep the last loaded address if a refresh fails.
+    });
+    return () => controller.abort();
+  }, [pathname]);
 
   const handleLogout = async () => {
     await logout();
@@ -290,6 +303,18 @@ export function AppLayout() {
               </button>
             </div>
           </nav>
+        )}
+        {storeAddress && (
+          <div className="border-t border-cyan-100 bg-cyan-50/80 dark:border-slate-800 dark:bg-cyan-950/30">
+            <p className="mx-auto flex max-w-[100rem] items-start gap-2 px-3 py-1.5 text-xs text-slate-700 sm:px-6 sm:text-sm lg:px-8 dark:text-slate-200">
+              <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                strokeWidth="1.7" className="mt-0.5 size-4 shrink-0 text-cyan-700 dark:text-cyan-400">
+                <path d="M19 10c0 5-7 10-7 10s-7-5-7-10a7 7 0 1 1 14 0Z" />
+                <circle cx="12" cy="10" r="2" />
+              </svg>
+              <span><strong>{lang === "vi" ? "Địa chỉ cửa hàng" : "Store address"}</strong> · {storeAddress}</span>
+            </p>
+          </div>
         )}
       </header>
 

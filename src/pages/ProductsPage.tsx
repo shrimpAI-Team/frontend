@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import { isAxiosError } from "axios";
+import { DeliveryAddressField } from "../components/ui/DeliveryAddressField";
 import {
   Link,
   useNavigate,
@@ -9,6 +10,7 @@ import {
 import {
   shopApi,
   type CartItem,
+  type DeliveryResponse,
   type DeliveryQuote,
   type PaymentMethod,
   type ShopCatalog,
@@ -26,9 +28,49 @@ const sizeNames: Record<ShrimpSize, string> = {
   adult: "Trưởng thành",
 };
 const conditionOptions = ["live", "frozen"] as const;
+
+function RecipientField({ name }: { name: "recipient" | "phone" }) {
+  const id = useId();
+  const [invalid, setInvalid] = useState(false);
+  const phone = name === "phone";
+  const message = phone
+    ? "Nhập đúng 10 chữ số, bắt đầu bằng số 0."
+    : "Tên người nhận phải bắt đầu bằng chữ cái, không có khoảng trắng hoặc ký tự đặc biệt ở đầu.";
+
+  return (
+    <div className="text-sm">
+      <label htmlFor={id}>{phone ? "Số điện thoại" : "Người nhận"}</label>
+      <input
+        id={id}
+        className={input}
+        name={name}
+        type={phone ? "tel" : "text"}
+        autoComplete={phone ? "shipping tel-national" : "shipping name"}
+        inputMode={phone ? "numeric" : undefined}
+        maxLength={phone ? undefined : 100}
+        pattern={phone ? "0[0-9]{9}" : String.raw`\p{L}.*`}
+        title={message}
+        required
+        aria-invalid={invalid || undefined}
+        aria-describedby={invalid ? `${id}-error` : undefined}
+        onBlur={(event) => setInvalid(!event.currentTarget.validity.valid)}
+        onInvalid={() => setInvalid(true)}
+        onChange={(event) => {
+          if (event.currentTarget.validity.valid) setInvalid(false);
+        }}
+      />
+      {invalid && (
+        <p id={`${id}-error`} role="alert" className="mt-1 text-red-700 dark:text-red-300">
+          {message}
+        </p>
+      )}
+    </div>
+  );
+}
+
 const liveDeliveryNotice = (km?: number | null) =>
   km
-    ? `Chỉ nhận giao hàng trong phạm vi ${km} km theo đường bộ.`
+    ? `Tôm sống chỉ được giao trong phạm vi ${km} km theo đường bộ tính từ cửa hàng.`
     : "Phạm vi giao tôm sống được kiểm tra theo địa chỉ nhận hàng.";
 const currency = new Intl.NumberFormat("vi-VN", {
   style: "currency",
@@ -240,7 +282,8 @@ function ProductDetail({
       "medium",
   );
   const [quantity, setQuantity] = useState(1);
-  const [condition, setCondition] = useState<ShrimpCondition>("frozen");
+  const liveOnly = product.id === "tep_kieng";
+  const [condition, setCondition] = useState<ShrimpCondition>(liveOnly ? "live" : "frozen");
   const variant = product.variants.find((entry) => entry.size === size);
   const details = shopSpecies[product.id];
   const description = product.description;
@@ -299,7 +342,7 @@ function ProductDetail({
               <fieldset>
                 <legend className="mb-2 text-sm font-semibold">Loại tôm</legend>
                 <div className="flex flex-wrap gap-2">
-                  {conditionOptions.map((value) => (
+                  {(liveOnly ? (["live"] as const) : conditionOptions).map((value) => (
                     <label key={value} className="cursor-pointer">
                       <input
                         type="radio"
@@ -432,29 +475,184 @@ function ProductDetail({
   );
 }
 
-function OrderSummary({ order }: { order: ShopOrder }) {
+function OrderDeliveryActions({ order, onChange }: { order: ShopOrder; onChange: (order: ShopOrder) => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const title = useId();
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState("");
+  const [sending, setSending] = useState<DeliveryResponse>();
+  const [reasonOpen, setReasonOpen] = useState(false);
+
+  async function respond(response: DeliveryResponse) {
+    if (sending || order.closedAt || order.deliveryResponse) return;
+    const feedback = reason.trim();
+    if (response === "UNABLE_TO_RECEIVE" && !feedback) {
+      setError("Vui lòng nhập lý do không thể nhận hàng.");
+      return;
+    }
+    setError("");
+    setSending(response);
+    try {
+      const updated = await shopApi.respondToDelivery(order.id, response, response === "UNABLE_TO_RECEIVE" ? feedback : undefined);
+      dialog.current?.close();
+      onChange(updated);
+    } catch (cause) {
+      setError(apiError(cause, "Chưa gửi được phản hồi. Vui lòng thử lại."));
+    } finally {
+      setSending(undefined);
+    }
+  }
+
+  if (order.closedAt) {
+    return <p className="rounded-lg bg-rose-50 px-3 py-2 font-semibold text-rose-800 dark:bg-rose-950 dark:text-rose-200">Đơn hàng của bạn đã được hủy.</p>;
+  }
+  if (order.deliveryResponse === "RECEIVED") {
+    return <p className="rounded-lg bg-teal-50 px-3 py-2 font-semibold text-teal-800 dark:bg-teal-950 dark:text-teal-200">Bạn đã xác nhận nhận được hàng.</p>;
+  }
+  if (order.deliveryResponse === "UNABLE_TO_RECEIVE") {
+    return (
+      <div className="rounded-lg bg-amber-50 px-3 py-2 text-amber-900 dark:bg-amber-950 dark:text-amber-200">
+        <p className="font-semibold">Đã báo cho cửa hàng rằng bạn không thể nhận hàng.</p>
+        {order.deliveryReason && <p className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{order.deliveryReason}</p>}
+      </div>
+    );
+  }
+
   return (
-    <article className={`${card} space-y-2 p-5 text-sm`}>
-      <h3 className="font-bold">Đơn {order.code}</h3>
-      <p>{new Date(order.createdAt).toLocaleString("vi-VN")}</p>
-      <ul className="space-y-1">
-        {order.items.map((item) => (
-          <li key={sku(item)}>
-            {item.name} · {sizeNames[item.size]}
-            {item.condition && ` · ${conditionName(item.condition)}`} ·{" "}
-            {item.quantity} {item.unit}
-          </li>
-        ))}
+    <div className="border-t border-slate-200 pt-4 dark:border-slate-800">
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={shopNavButton} disabled={Boolean(sending)}
+          onClick={() => void respond("RECEIVED")}>
+          {sending === "RECEIVED" ? "Đang gửi…" : "Đã nhận được hàng"}
+        </button>
+        <button type="button" className={shopNavButton} disabled={Boolean(sending)}
+          onClick={() => {
+            setError("");
+            dialog.current?.showModal();
+            setReasonOpen(true);
+          }}>
+          Không thể nhận hàng
+        </button>
+      </div>
+      {error && !reasonOpen && <p role="alert" className="mt-2 text-rose-700 dark:text-rose-300">{error}</p>}
+      <dialog ref={dialog} aria-labelledby={title}
+        onClose={() => setReasonOpen(false)}
+        onCancel={(event) => { if (sending) event.preventDefault(); else setError(""); }}
+        className="fixed inset-0 m-auto w-[calc(100%-2rem)] max-w-md rounded-2xl bg-white p-6 text-slate-900 shadow-xl backdrop:bg-slate-950/50 dark:bg-slate-900 dark:text-slate-100">
+        <h3 id={title} className="text-lg font-bold">Không thể nhận hàng</h3>
+        <form className="mt-4 space-y-4" onSubmit={(event) => {
+          event.preventDefault();
+          void respond("UNABLE_TO_RECEIVE");
+        }}>
+          <label className="block">
+            Lý do bạn không thể nhận đơn {order.code}
+            <textarea autoFocus required rows={3} maxLength={500} value={reason}
+              className={input} disabled={Boolean(sending)}
+              onChange={(event) => setReason(event.target.value)} />
+          </label>
+          {error && <p role="alert" className="text-rose-700 dark:text-rose-300">{error}</p>}
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" className={shopNavButton} disabled={Boolean(sending)}
+              onClick={() => { dialog.current?.close(); setError(""); }}>Hủy</button>
+            <button type="submit" disabled={Boolean(sending)}
+              className="rounded-xl bg-teal-700 px-4 py-2 font-semibold text-white hover:bg-teal-800 disabled:opacity-60">
+              {sending ? "Đang gửi…" : "Gửi lý do"}
+            </button>
+          </div>
+        </form>
+      </dialog>
+    </div>
+  );
+}
+
+function OrderSummary({ order, products, onChange }: { order: ShopOrder; products?: ShopProduct[]; onChange: (order: ShopOrder) => void }) {
+  const subtotal = order.items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
+  const cashOnDelivery = order.paymentMethod === "COD";
+  const firstProductId = order.items[0]?.productId;
+  const singleProduct = firstProductId && order.items.every(({ productId }) => productId === firstProductId)
+    ? products?.find(({ id }) => id === firstProductId)
+    : undefined;
+  return (
+    <article className={`${card} overflow-hidden text-sm`}>
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 bg-slate-50 px-4 py-4 sm:px-6 dark:border-slate-800 dark:bg-slate-900">
+        <div className="min-w-0">
+          <h2 className="break-words text-base font-bold">Đơn {order.code}</h2>
+          <time dateTime={order.createdAt} className="mt-1 block text-slate-600 dark:text-slate-400">
+            {new Date(order.createdAt).toLocaleString("vi-VN")}
+          </time>
+        </div>
+        <span className="rounded-full bg-teal-50 px-3 py-1 font-medium text-teal-800 dark:bg-teal-950 dark:text-teal-200">
+          {cashOnDelivery ? "Thanh toán khi nhận hàng" : "Chuyển khoản ngân hàng"}
+        </span>
+      </header>
+      <ul className="divide-y divide-slate-100 px-4 sm:px-6 dark:divide-slate-800">
+        {order.items.map((item) => {
+          const product = products?.find(({ id }) => id === item.productId);
+          const fallback = item.productId === "the_chan_trang"
+            ? "/shrimp_sample.jpg"
+            : shopSpecies[item.productId] ? `/products/${item.productId}.jpg` : "/Logo.png";
+          return (
+            <li key={sku(item)} className="flex items-center gap-3 py-4 sm:gap-4">
+              <img
+                src={imageUrl(item.image ?? product?.image ?? fallback)}
+                alt=""
+                loading="lazy"
+                className="size-16 shrink-0 rounded-xl bg-slate-100 object-cover sm:size-20 dark:bg-slate-800"
+                onError={(event) => {
+                  const image = event.currentTarget;
+                  if (image.getAttribute("src") !== fallback) image.src = fallback;
+                }}
+              />
+              <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                <div className="min-w-0 break-words">
+                  <p className="font-semibold">{item.name}</p>
+                  <p className="mt-1 text-slate-600 dark:text-slate-400">
+                    {sizeNames[item.size]}
+                    {item.condition && ` · ${conditionName(item.condition)}`} · {item.quantity} {item.unit}
+                  </p>
+                  {!singleProduct && product && (
+                    <Link
+                      to={`/products/${encodeURIComponent(product.id)}`}
+                      aria-label={`Xem chi tiết sản phẩm ${item.name}`}
+                      className={`${shopNavButton} mt-2`}
+                    >
+                      Xem chi tiết sản phẩm
+                    </Link>
+                  )}
+                </div>
+                <strong>{currency.format(item.unitPrice * item.quantity)}</strong>
+              </div>
+            </li>
+          );
+        })}
       </ul>
-      {order.shippingFee != null && (
-        <p>Phí giao hàng {currency.format(order.shippingFee)}</p>
-      )}
-      <p className="font-semibold">Tổng cộng {currency.format(order.total)}</p>
-      {order.paymentMethod === "COD" ? (
-        <p>Thanh toán khi nhận hàng.</p>
-      ) : (
-        order.bankAccount && (
-          <dl className="space-y-1 rounded-xl bg-slate-50 p-3 dark:bg-slate-800">
+      <footer className="space-y-4 border-t border-slate-200 px-4 py-4 sm:px-6 dark:border-slate-800">
+        <div className="flex flex-col-reverse gap-4 sm:flex-row sm:items-end">
+        {singleProduct && (
+          <Link
+            to={`/products/${encodeURIComponent(singleProduct.id)}`}
+            className={`${shopNavButton} self-start sm:self-end`}
+          >
+            Xem chi tiết sản phẩm
+          </Link>
+        )}
+        <dl className="space-y-2 sm:ml-auto sm:w-full sm:max-w-xs">
+          <div className="flex justify-between gap-3">
+            <dt>Tiền hàng</dt><dd>{currency.format(subtotal)}</dd>
+          </div>
+          {order.shippingFee != null && (
+            <div className="flex justify-between gap-3">
+              <dt>Phí vận chuyển</dt><dd>{currency.format(order.shippingFee)}</dd>
+            </div>
+          )}
+          <div className="flex justify-between gap-3 border-t border-slate-200 pt-2 text-base font-bold dark:border-slate-700">
+            <dt>Tổng cộng</dt><dd className="text-teal-800 dark:text-teal-200">{currency.format(order.total)}</dd>
+          </div>
+        </dl>
+        </div>
+        {!order.closedAt && !cashOnDelivery && order.bankAccount && (
+          <div className="rounded-xl bg-slate-50 p-4 dark:bg-slate-800">
+          <dl className="space-y-1">
             <div>
               <dt className="inline font-semibold">Ngân hàng </dt>
               <dd className="inline">{order.bankAccount.bank}</dd>
@@ -471,12 +669,14 @@ function OrderSummary({ order }: { order: ShopOrder }) {
               <dt className="inline font-semibold">Nội dung chuyển khoản </dt>
               <dd className="inline">{order.code}</dd>
             </div>
-            <div className="text-slate-600 dark:text-slate-300">
-              Chuyển khoản cần được người bán đối soát.
-            </div>
           </dl>
-        )
-      )}
+          <p className="mt-2 text-slate-600 dark:text-slate-300">
+            Chuyển khoản cần được người bán đối soát.
+          </p>
+          </div>
+        )}
+        <OrderDeliveryActions order={order} onChange={onChange} />
+      </footer>
     </article>
   );
 }
@@ -546,6 +746,8 @@ export default function ProductsPage() {
   const [saving, setSaving] = useState(false);
   const [address, setAddress] = useState("");
   const [quoting, setQuoting] = useState(false);
+  const [quoteRefresh, setQuoteRefresh] = useState(0);
+  const [quoteError, setQuoteError] = useState<{ message: string; shippingFee?: number } | null>(null);
   const [quote, setQuote] = useState<
     (DeliveryQuote & { address: string; hasLive: boolean }) | null
   >(null);
@@ -568,23 +770,6 @@ export default function ProductsPage() {
           setCatalogError(apiError(error, "Không tải được danh mục."));
       });
     shopApi
-      .orders(controller.signal)
-      .then((list) => {
-        setOrders((current) => [
-          ...current,
-          ...list.filter(
-            (order) => !current.some((entry) => entry.id === order.id),
-          ),
-        ]);
-      })
-      .catch((error) => {
-        if (!controller.signal.aborted)
-          setOrdersError(apiError(error, "Không tải được đơn hàng."));
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) setOrdersLoading(false);
-      });
-    shopApi
       .cart(controller.signal)
       .then(setCart)
       .catch((error) => {
@@ -598,6 +783,45 @@ export default function ProductsPage() {
   }, []);
 
   const view = params.get("view");
+  useEffect(() => {
+    if (productId || view !== "orders") return;
+    let request: AbortController | undefined;
+    function refreshOrders() {
+      request?.abort();
+      const controller = new AbortController();
+      request = controller;
+      shopApi.orders(controller.signal).then((list) => {
+        if (controller.signal.aborted) return;
+        setOrders((current) => {
+          const previous = new Map(current.map((order) => [order.id, order]));
+          return list.map((order) => {
+            const saved = previous.get(order.id);
+            return {
+              ...order,
+              closedAt: order.closedAt ?? saved?.closedAt,
+              deliveryResponse: order.deliveryResponse ?? saved?.deliveryResponse,
+              deliveryReason: order.deliveryReason ?? saved?.deliveryReason,
+              deliveryRespondedAt: order.deliveryRespondedAt ?? saved?.deliveryRespondedAt,
+            };
+          });
+        });
+        setOrdersError("");
+      }).catch((error) => {
+        if (!controller.signal.aborted)
+          setOrdersError(apiError(error, "Không tải được đơn hàng."));
+      }).finally(() => {
+        if (!controller.signal.aborted) setOrdersLoading(false);
+      });
+    }
+    refreshOrders();
+    const timer = window.setInterval(refreshOrders, 30_000);
+    window.addEventListener("focus", refreshOrders);
+    return () => {
+      request?.abort();
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refreshOrders);
+    };
+  }, [productId, view]);
   const suggestions = params.get("species");
   const suggested = new Set(suggestions?.split(","));
   const search = suggestions
@@ -656,26 +880,48 @@ export default function ProductsPage() {
     0,
   );
   const hasLive = itemsToOrder.some(({ condition }) => condition === "live");
+  const destination = address.trim();
+  const needsQuote = inCheckout && selectedLines.length > 0 && destination.length >= 8;
   const activeQuote =
-    quote?.address === address.trim() && quote.hasLive === hasLive
+    quote?.address === destination && quote.hasLive === hasLive
       ? quote
       : null;
 
-  async function calculateDelivery() {
-    const destination = address.trim();
-    if (quoting || destination.length < 8) return;
-    setQuote(null);
-    setCheckoutError("");
-    setQuoting(true);
-    try {
-      const result = await shopApi.deliveryQuote(destination, hasLive);
-      setQuote({ ...result, address: destination, hasLive });
-    } catch (error) {
-      setCheckoutError(apiError(error, "Chưa tính được phí giao hàng."));
-    } finally {
-      setQuoting(false);
-    }
-  }
+  useEffect(() => {
+    if (!needsQuote) return;
+    const controller = new AbortController();
+    let expiryTimer: number | undefined;
+    const pending = window.setTimeout(async () => {
+      setQuote(null);
+      setQuoteError(null);
+      setQuoting(true);
+      try {
+        const result = await shopApi.deliveryQuote(destination, hasLive, controller.signal);
+        if (controller.signal.aborted) return;
+        setQuote({ ...result, address: destination, hasLive });
+        expiryTimer = window.setTimeout(() => {
+          setQuote(null);
+          setQuoteRefresh((current) => current + 1);
+        }, Math.max(result.expiresAt - Date.now(), 1000));
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setQuoteError({
+            message: apiError(error, "Chưa tính được phí vận chuyển."),
+            shippingFee: isAxiosError<{ shippingFee?: number }>(error)
+              ? error.response?.data?.shippingFee
+              : undefined,
+          });
+        }
+      } finally {
+        if (!controller.signal.aborted) setQuoting(false);
+      }
+    }, 450);
+    return () => {
+      controller.abort();
+      window.clearTimeout(pending);
+      window.clearTimeout(expiryTimer);
+    };
+  }, [needsQuote, destination, hasLive, quoteRefresh]);
 
   async function retryCart() {
     setCartLoading(true);
@@ -781,7 +1027,7 @@ export default function ProductsPage() {
       return;
     if (!activeQuote || activeQuote.expiresAt <= Date.now()) {
       setQuote(null);
-      setCheckoutError("Vui lòng tính lại phí giao hàng trước khi đặt hàng.");
+      setQuoteRefresh((current) => current + 1);
       return;
     }
     const form = new FormData(event.currentTarget);
@@ -814,7 +1060,7 @@ export default function ProductsPage() {
         itemsToOrder.map((item) => [sku(item), item.quantity]),
       );
       setSelectedItems(new Set());
-      navigate(cartUrl, { replace: true });
+      navigate(ordersUrl, { replace: true });
       setCart((current) =>
         current.flatMap((item) => {
           const quantity = item.quantity - (purchased.get(sku(item)) ?? 0);
@@ -823,7 +1069,7 @@ export default function ProductsPage() {
       );
       setAddress("");
       setQuote(null);
-      setNotice("Đã lưu đơn hàng.");
+      setNotice("");
       request.current = null;
       formRef.current?.reset();
       await retryCart();
@@ -832,6 +1078,7 @@ export default function ProductsPage() {
       if (isAxiosError(error) && error.response?.status === 409) {
         if (error.response.data?.code === "DELIVERY_QUOTE_REQUIRED") {
           setQuote(null);
+          setQuoteRefresh((current) => current + 1);
           return;
         }
         try {
@@ -1017,16 +1264,23 @@ export default function ProductsPage() {
             </p>
           )}
           {inCheckout && (
-            <Link
-              to={cartUrl}
-              className="mb-4 inline-block text-sm font-semibold text-teal-800 underline dark:text-teal-300"
-            >
+            <Link to={cartUrl} className={`${shopNavButton} mb-4 shadow-sm`}>
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                className={shopNavIcon}
+              >
+                <path d="M19 12H5m7-7-7 7 7 7" />
+              </svg>
               Quay lại giỏ hàng
             </Link>
           )}
-          {confirmed ? (
-            <OrderSummary order={confirmed} />
-          ) : cartLoading ? (
+          {cartLoading ? (
             <p role="status" className="text-sm text-slate-500">
               Đang tải giỏ hàng…
             </p>
@@ -1207,7 +1461,6 @@ export default function ProductsPage() {
               <fieldset
                 disabled={
                   saving ||
-                  quoting ||
                   cartSaving ||
                   cartLoading ||
                   Boolean(cartError)
@@ -1217,87 +1470,70 @@ export default function ProductsPage() {
                 <ul className="divide-y divide-slate-200 dark:divide-slate-800">
                   {selectedLines.map(({ item, product, price }) => (
                     <li
-                      className="flex flex-wrap items-start justify-between gap-2 py-2 text-sm"
+                      className="flex items-center gap-3 py-3 text-sm"
                       key={sku(item)}
                     >
-                      <span>
-                        {product.name} · {sizeNames[item.size]} ·{" "}
-                        {conditionName(item.condition)} · {item.quantity}{" "}
-                        {product.unit}
-                      </span>
-                      <strong>{currency.format(item.quantity * price)}</strong>
+                      <img
+                        src={productImage(product)}
+                        alt=""
+                        loading="lazy"
+                        className="size-12 shrink-0 rounded-lg bg-slate-100 object-cover sm:size-14 dark:bg-slate-800"
+                      />
+                      <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-x-4 gap-y-1">
+                        <div className="min-w-0 break-words">
+                          <p className="font-semibold">{product.name}</p>
+                          <p className="text-xs text-slate-600 dark:text-slate-400">
+                            {sizeNames[item.size]} ·{" "}
+                            {conditionName(item.condition)} · {item.quantity}{" "}
+                            {product.unit}
+                          </p>
+                        </div>
+                        <strong>
+                          {currency.format(item.quantity * price)}
+                        </strong>
+                      </div>
                     </li>
                   ))}
                 </ul>
                 {hasLive && (
                   <p className="text-sm text-amber-800 dark:text-amber-300">
-                    <strong>Tôm sống</strong> ·{" "}
-                    {liveDeliveryNotice(catalog?.maxLiveKm)}
+                    {liveDeliveryNotice(catalog?.maxLiveKm)}{" "}
+                    Bạn có thể liên hệ trực tiếp với cửa hàng để trao đổi thêm.
                   </p>
                 )}
-                <label className="block text-sm">
-                  Người nhận
-                  <input
-                    className={input}
-                    name="recipient"
-                    autoComplete="shipping name"
-                    required
-                    maxLength={100}
-                  />
-                </label>
-                <label className="block text-sm">
-                  Số điện thoại
-                  <input
-                    className={input}
-                    name="phone"
-                    type="tel"
-                    autoComplete="shipping tel"
-                    required
-                    maxLength={12}
-                    pattern="(0[0-9]{9}|\+84[0-9]{9})"
-                  />
-                </label>
-                <label className="block text-sm">
-                  Địa chỉ nhận hàng
-                  <textarea
-                    className={input}
-                    name="address"
-                    autoComplete="shipping street-address"
-                    required
-                    minLength={8}
-                    maxLength={300}
-                    value={address}
-                    onChange={(event) => {
-                      setAddress(event.target.value);
-                      setQuote(null);
-                      setCheckoutError("");
-                    }}
-                    rows={2}
-                  />
-                </label>
-                <button
-                  type="button"
-                  className="rounded-lg border border-teal-600 px-3 py-2 text-sm font-semibold text-teal-800 hover:bg-teal-50 disabled:opacity-50 dark:text-teal-200 dark:hover:bg-teal-950"
-                  disabled={address.trim().length < 8 || quoting}
-                  onClick={calculateDelivery}
-                >
-                  {quoting ? "Đang tính phí…" : "Tính phí giao hàng"}
-                </button>
+                <RecipientField name="recipient" />
+                <RecipientField name="phone" />
+                <DeliveryAddressField
+                  address={address}
+                  searchEnabled={Boolean(catalog?.addressSearchEnabled)}
+                  verifiedPlaceId={activeQuote?.destinationPlaceId}
+                  onChange={(value) => {
+                    setAddress(value);
+                    setQuote(null);
+                    setQuoteError(null);
+                    setCheckoutError("");
+                  }}
+                />
                 <div className="space-y-1 text-sm" aria-live="polite">
                   <p>Tiền hàng {currency.format(total)}</p>
+                  <p>
+                    Phí vận chuyển{" "}
+                    {activeQuote
+                      ? currency.format(activeQuote.shippingFee)
+                      : !needsQuote
+                        ? "· Nhập địa chỉ nhận hàng"
+                        : quoteError && !quoting
+                          ? quoteError.shippingFee === undefined
+                            ? "· Chưa xác định được"
+                            : `${currency.format(quoteError.shippingFee)} (dự kiến)`
+                          : "· Đang tính…"}
+                  </p>
+                  {needsQuote && quoteError && !quoting && (
+                    <p className="text-red-700 dark:text-red-300">{quoteError.message}</p>
+                  )}
                   {activeQuote && (
                     <>
-                      <p>
-                        Phí giao hàng {currency.format(activeQuote.shippingFee)}
-                      </p>
-                      <p className="text-xs text-slate-500 dark:text-slate-400">
-                        {(activeQuote.distanceMeters / 1000).toLocaleString(
-                          "vi-VN",
-                          { maximumFractionDigits: 1 },
-                        )}{" "}
-                        km đường bộ · Google Maps
-                      </p>
-                      <p className="font-bold">
+                      <p className="border-t border-slate-200 pt-2 font-bold dark:border-slate-700">
                         Tổng cộng{" "}
                         {currency.format(total + activeQuote.shippingFee)}
                       </p>
@@ -1333,8 +1569,13 @@ export default function ProductsPage() {
         </section>
       )}
       {!productId && view === "orders" && (
-        <section id="orders" className="space-y-4">
-          <h1 className="text-2xl font-bold">Đơn của tôi</h1>
+        <section id="orders" className="mx-auto max-w-4xl space-y-5">
+          <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Đơn của tôi</h1>
+          {confirmed && (
+            <p role="status" className="rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm font-medium text-teal-900 dark:border-teal-900 dark:bg-teal-950 dark:text-teal-100">
+              Đã đặt đơn {confirmed.code} thành công.
+            </p>
+          )}
           {ordersError ? (
             <p role="alert">{ordersError}</p>
           ) : ordersLoading ? (
@@ -1344,9 +1585,11 @@ export default function ProductsPage() {
               <p className="text-sm text-slate-500">Bạn chưa có đơn hàng.</p>
             )
           )}
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid gap-5">
             {orders.map((order) => (
-              <OrderSummary key={order.id} order={order} />
+              <OrderSummary key={order.id} order={order} products={catalog?.products}
+                onChange={(updated) => setOrders((current) => current.map((entry) =>
+                  entry.id === updated.id ? { ...updated, closedAt: updated.closedAt ?? entry.closedAt } : entry))} />
             ))}
           </div>
         </section>
