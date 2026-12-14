@@ -1,7 +1,12 @@
 // src/store/auth.store.ts
 import { create } from "zustand";
 import { authApi, type AuthUser, type LoginResult } from "../api/auth.api";
-import { setAccessToken, getAccessToken, api } from "../lib/api";
+import {
+  setAccessToken,
+  getAccessToken,
+  refreshSessionToken,
+  getLastRefreshError,
+} from "../lib/api";
 
 interface AuthState {
   user: AuthUser | null;
@@ -17,36 +22,50 @@ interface AuthState {
   forceLogout: (reason: string) => void;
 }
 
+let bootstrapInFlight: Promise<void> | null = null;
+
 export const useAuthStore = create<AuthState>((set) => ({
   user: null,
   status: "loading",
   notice: null,
 
-  /** Gọi 1 lần khi app khởi động: thử refresh cookie ⇒ lấy /me */
+  /** Gọi 1 lần khi app khởi động (chống gọi trùng do React StrictMode): refresh cookie ⇒ lấy /me */
   bootstrap: async () => {
-    try {
-      if (!getAccessToken()) {
-        const { data } = await api.post("/auth/refresh", {});
-        if (!data?.accessToken) {
-          setAccessToken(null);
-          set({ user: null, status: "guest" });
-          return;
+    if (bootstrapInFlight) return bootstrapInFlight;
+    bootstrapInFlight = (async () => {
+      try {
+        if (!getAccessToken()) {
+          const token = await refreshSessionToken();
+          if (!token) {
+            setAccessToken(null);
+            const msg = getLastRefreshError();
+            const notice =
+              msg === "SESSION_REVOKED"
+                ? "Tài khoản của bạn vừa đăng nhập trên thiết bị khác"
+                : msg === "SESSION_EXPIRED"
+                  ? "Phiên đăng nhập đã hết hạn do không hoạt động"
+                  : null;
+            set({ user: null, status: "guest", notice });
+            return;
+          }
         }
-        setAccessToken(data.accessToken);
+        const user = await authApi.me();
+        set({ user, status: "authenticated" });
+      } catch (err: any) {
+        setAccessToken(null);
+        const msg = err?.response?.data?.message ?? getLastRefreshError();
+        const notice =
+          msg === "SESSION_REVOKED"
+            ? "Tài khoản của bạn vừa đăng nhập trên thiết bị khác"
+            : msg === "SESSION_EXPIRED"
+              ? "Phiên đăng nhập đã hết hạn do không hoạt động"
+              : null;
+        set({ user: null, status: "guest", notice });
+      } finally {
+        bootstrapInFlight = null;
       }
-      const user = await authApi.me();
-      set({ user, status: "authenticated" });
-    } catch (err: any) {
-      setAccessToken(null);
-      const msg = err?.response?.data?.message;
-      const notice =
-        msg === "SESSION_REVOKED"
-          ? "Tài khoản của bạn vừa đăng nhập trên thiết bị khác"
-          : msg === "SESSION_EXPIRED"
-            ? "Phiên đăng nhập đã hết hạn do không hoạt động"
-            : null;
-      set({ user: null, status: "guest", notice });
-    }
+    })();
+    return bootstrapInFlight;
   },
 
   applyResult: (r) => {

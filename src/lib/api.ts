@@ -45,6 +45,15 @@ let refreshing: Promise<string | null> | null = null;
 let lastRefreshError: string | null = null;
 let lastRefreshStatus: number | null = null;
 
+export function getLastRefreshError(): string | null {
+  return lastRefreshError;
+}
+
+export function refreshSessionToken(): Promise<string | null> {
+  refreshing ??= doRefresh();
+  return refreshing;
+}
+
 async function doRefresh(): Promise<string | null> {
   try {
     lastRefreshError = null;

@@ -2,7 +2,11 @@ import { api } from "../lib/api";
 
 export type ShrimpSize = "small" | "medium" | "adult";
 export type ShrimpCondition = "live" | "frozen";
-export type PaymentMethod = "COD" | "BANK_TRANSFER";
+export type PaymentMethod =
+  | "COD"
+  | "BANK_TRANSFER"
+  | "VNPAY"
+  | "MOMO";
 export type DeliveryResponse = "RECEIVED" | "UNABLE_TO_RECEIVE";
 
 export interface ShopProduct {
@@ -29,12 +33,15 @@ export interface ShopOrder {
   code: string;
   total: number;
   shippingFee: number | null;
+  paidAt?: string | null;
+  confirmedAt?: string | null;
+  paymentTransactionId?: string | null;
   deliveryResponse?: DeliveryResponse | null;
   deliveryReason?: string | null;
   deliveryRespondedAt?: string | null;
   closedAt?: string | null;
   paymentMethod: PaymentMethod;
-  bankAccount: { bank: string; number: string; holder: string } | null;
+  bankAccount: { bank: string; number: string; holder: string; bin?: string } | null;
   items: (Omit<CartItem, "condition"> & {
     condition?: ShrimpCondition;
     name: string;
@@ -45,9 +52,38 @@ export interface ShopOrder {
   createdAt: string;
 }
 
+export interface VnpayPaymentUrl {
+  paymentUrl: string;
+  orderCode: string;
+  amount: number;
+}
+
+export interface MomoPaymentSession {
+  payUrl: string;
+  qrCodeUrl: string | null;
+  qrDataUrl: string;
+  orderCode: string;
+  amount: number;
+}
+
+export interface BankTransferQr {
+  orderId: string;
+  code: string;
+  total: number;
+  bank: string;
+  number: string;
+  holder: string;
+  bin: string | null;
+  transferContent: string;
+  qrPayload: string | null;
+  qrDataUrl: string | null;
+}
+
 export interface ShopCatalog {
   products: ShopProduct[];
   bankTransferAvailable: boolean;
+  vnpayAvailable?: boolean;
+  momoAvailable?: boolean;
   maxLiveKm: number | null;
   addressSearchEnabled?: boolean;
 }
@@ -72,6 +108,14 @@ export const shopApi = {
     (await api.get<ShopCatalog>("/shrimp-shop/products", { signal })).data,
   orders: async (signal: AbortSignal) =>
     (await api.get<ShopOrder[]>("/shrimp-shop/orders", { signal })).data,
+  orderDetail: async (id: string, signal?: AbortSignal) =>
+    (await api.get<ShopOrder>(`/shrimp-shop/orders/${encodeURIComponent(id)}`, { signal })).data,
+  createVnpayUrl: async (id: string) =>
+    (await api.post<VnpayPaymentUrl>(`/shrimp-shop/orders/${encodeURIComponent(id)}/vnpay-url`)).data,
+  createMomoPayment: async (id: string) =>
+    (await api.post<MomoPaymentSession>(`/shrimp-shop/orders/${encodeURIComponent(id)}/momo-create`)).data,
+  bankTransferQr: async (id: string, signal?: AbortSignal) =>
+    (await api.get<BankTransferQr>(`/shrimp-shop/orders/${encodeURIComponent(id)}/bank-transfer-qr`, { signal })).data,
   respondToDelivery: async (id: string, response: DeliveryResponse, reason?: string) =>
     (await api.patch<ShopOrder>(`/shrimp-shop/orders/${encodeURIComponent(id)}/delivery-response`, { response, reason })).data,
   cart: async (signal?: AbortSignal) =>

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } fr
 import { isAxiosError } from "axios";
 import { CartPanel } from "../components/shop/CartPanel";
 import { CheckoutPanel } from "../components/shop/CheckoutPanel";
+import { BankTransferQrPanel } from "../components/shop/BankTransferQrPanel";
 import { animateCartAddition } from "../components/shop/cartAnimation";
 import { card, conditionName, currency, imageUrl, input, liveDeliveryNotice, primary, productImage, shopNavButton, shopNavIcon, sizeNames, sku, type QuantityChange } from "../components/shop/shopPresentation";
 import {
@@ -491,9 +492,73 @@ function OrderDeliveryActions({ order, onChange }: { order: ShopOrder; onChange:
   );
 }
 
-function OrderSummary({ order, products, onChange }: { order: ShopOrder; products?: ShopProduct[]; onChange: (order: ShopOrder) => void }) {
+const PAYMENT_LABELS: Record<string, string> = {
+  COD: "Thanh toán khi nhận hàng",
+  BANK_TRANSFER: "Chuyển khoản ngân hàng",
+  ONLINE_PAYMENT: "Thanh toán trực tuyến",
+  VNPAY: "Thanh toán VNPay",
+  MOMO: "Thanh toán Ví MoMo",
+};
+
+function isOnlineGateway(method: string) {
+  return method === "VNPAY" || method === "MOMO";
+}
+
+async function createGatewayRedirectUrl(order: ShopOrder): Promise<string> {
+  if (order.paymentMethod === "VNPAY") {
+    return (await shopApi.createVnpayUrl(order.id)).paymentUrl;
+  }
+  return (await shopApi.createMomoPayment(order.id)).payUrl;
+}
+
+function OrderSummary({
+  order,
+  products,
+  onChange,
+  onReorder,
+}: {
+  order: ShopOrder;
+  products?: ShopProduct[];
+  onChange: (order: ShopOrder) => void;
+  onReorder: (order: ShopOrder) => Promise<void>;
+}) {
+  const [redirectingGateway, setRedirectingGateway] = useState(false);
+  const [reordering, setReordering] = useState(false);
+  const [gatewayError, setGatewayError] = useState("");
   const subtotal = order.items.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0);
-  const cashOnDelivery = order.paymentMethod === "COD";
+  const onlinePayment = isOnlineGateway(order.paymentMethod);
+  const paymentLabel = PAYMENT_LABELS[order.paymentMethod] ?? order.paymentMethod;
+
+  async function handleReorder() {
+    if (reordering) return;
+    setReordering(true);
+    setGatewayError("");
+    try {
+      await onReorder(order);
+    } catch (cause) {
+      setGatewayError(
+        apiError(cause, "Không thể đặt lại đơn hàng này. Vui lòng thử lại."),
+      );
+    } finally {
+      setReordering(false);
+    }
+  }
+
+  async function handlePayGateway() {
+    if (redirectingGateway) return;
+    setRedirectingGateway(true);
+    setGatewayError("");
+    try {
+      const targetUrl = await createGatewayRedirectUrl(order);
+      window.location.assign(targetUrl);
+    } catch (cause) {
+      const gatewayName = order.paymentMethod === "MOMO" ? "Ví MoMo" : "VNPay";
+      setGatewayError(
+        apiError(cause, `Không thể kết nối cổng thanh toán ${gatewayName}.`),
+      );
+      setRedirectingGateway(false);
+    }
+  }
   const firstProductId = order.items[0]?.productId;
   const singleProduct = firstProductId && order.items.every(({ productId }) => productId === firstProductId)
     ? products?.find(({ id }) => id === firstProductId)
@@ -507,9 +572,24 @@ function OrderSummary({ order, products, onChange }: { order: ShopOrder; product
             {new Date(order.createdAt).toLocaleString("vi-VN")}
           </time>
         </div>
-        <span className="rounded-full bg-teal-50 px-3 py-1 font-medium text-teal-800 dark:bg-teal-950 dark:text-teal-200">
-          {cashOnDelivery ? "Thanh toán khi nhận hàng" : "Chuyển khoản ngân hàng"}
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full bg-slate-200/80 px-3 py-1 font-medium text-slate-800 dark:bg-slate-800 dark:text-slate-200">
+            {paymentLabel}
+          </span>
+          {order.closedAt ? (
+            <span className="rounded-full bg-rose-100 px-3 py-1 font-semibold text-rose-800 dark:bg-rose-950 dark:text-rose-200">
+              Đã hủy
+            </span>
+          ) : order.paidAt ? (
+            <span className="rounded-full bg-emerald-100 px-3 py-1 font-semibold text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
+              Đã thanh toán
+            </span>
+          ) : onlinePayment ? (
+            <span className="rounded-full bg-amber-100 px-3 py-1 font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-200">
+              Chờ thanh toán trực tuyến
+            </span>
+          ) : null}
+        </div>
       </header>
       <ul className="divide-y divide-slate-100 px-4 sm:px-6 dark:divide-slate-800">
         {order.items.map((item) => {
@@ -576,29 +656,65 @@ function OrderSummary({ order, products, onChange }: { order: ShopOrder; product
           </div>
         </dl>
         </div>
-        {!order.closedAt && !cashOnDelivery && order.bankAccount && (
-          <div className="rounded-xl bg-slate-50 p-4 dark:bg-slate-800">
-          <dl className="space-y-1">
-            <div>
-              <dt className="inline font-semibold">Ngân hàng </dt>
-              <dd className="inline">{order.bankAccount.bank}</dd>
+        {!order.closedAt && onlinePayment && !order.paidAt && (
+          <div className="space-y-2 rounded-xl bg-amber-50 p-4 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="font-medium">
+                {order.paymentMethod === "VNPAY"
+                  ? "Đơn hàng đang chờ thanh toán qua cổng VNPay."
+                  : "Đơn hàng đang chờ thanh toán qua Ví MoMo."}
+              </p>
+              <button
+                type="button"
+                className={primary}
+                disabled={redirectingGateway}
+                onClick={() => void handlePayGateway()}
+              >
+                {redirectingGateway
+                  ? `Đang chuyển sang ${order.paymentMethod === "MOMO" ? "MoMo" : "VNPay"}…`
+                  : order.paymentMethod === "MOMO"
+                    ? "Thanh toán Ví MoMo"
+                    : "Thanh toán VNPay"}
+              </button>
             </div>
-            <div>
-              <dt className="inline font-semibold">Số tài khoản </dt>
-              <dd className="inline">{order.bankAccount.number}</dd>
-            </div>
-            <div>
-              <dt className="inline font-semibold">Chủ tài khoản </dt>
-              <dd className="inline">{order.bankAccount.holder}</dd>
-            </div>
-            <div>
-              <dt className="inline font-semibold">Nội dung chuyển khoản </dt>
-              <dd className="inline">{order.code}</dd>
-            </div>
-          </dl>
-          <p className="mt-2 text-slate-600 dark:text-slate-300">
-            Chuyển khoản cần được người bán đối soát.
+            {gatewayError && (
+              <p role="alert" className="text-xs text-rose-700 dark:text-rose-300">
+                {gatewayError}
+              </p>
+            )}
+          </div>
+        )}
+        {!order.closedAt && order.paidAt && (
+          <p className="text-xs text-emerald-700 dark:text-emerald-300">
+            Đã thanh toán lúc {new Date(order.paidAt).toLocaleString("vi-VN")}
+            {order.paymentTransactionId && ` · Mã GD: ${order.paymentTransactionId}`}
+            {order.confirmedAt && ` · Cửa hàng đã xác nhận lúc ${new Date(order.confirmedAt).toLocaleString("vi-VN")}`}
           </p>
+        )}
+        {!order.closedAt &&
+          !order.paidAt &&
+          order.paymentMethod === "BANK_TRANSFER" &&
+          order.bankAccount && <BankTransferQrPanel order={order} />}
+        {order.closedAt && (
+          <div className="space-y-2 rounded-xl bg-slate-50 p-4 text-slate-700 dark:bg-slate-800/80 dark:text-slate-300">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-xs sm:text-sm">
+                Đơn hàng đã hủy lúc {new Date(order.closedAt).toLocaleString("vi-VN")}. Sản phẩm đã được hoàn về kho.
+              </p>
+              <button
+                type="button"
+                className={primary}
+                disabled={reordering}
+                onClick={() => void handleReorder()}
+              >
+                {reordering ? "Đang thêm vào giỏ…" : "Đặt lại đơn này"}
+              </button>
+            </div>
+            {gatewayError && (
+              <p role="alert" className="text-xs text-rose-700 dark:text-rose-300">
+                {gatewayError}
+              </p>
+            )}
           </div>
         )}
         <OrderDeliveryActions order={order} onChange={onChange} />
@@ -640,6 +756,11 @@ export default function ProductsPage() {
   const cartAnimationCleanup = useRef<() => void>(undefined);
   const cartFeedbackTimer = useRef<number>(undefined);
   const [confirmed, setConfirmed] = useState<ShopOrder>();
+  const [gatewayFeedback, setGatewayFeedback] = useState("");
+  const paymentResult = params.get("paymentResult");
+  const paymentGateway = params.get("gateway");
+  const gatewayOrderCode = params.get("orderCode");
+  const gatewayReason = params.get("reason");
   const formRef = useRef<HTMLFormElement>(null);
   const request = useRef<{ payload: string; id: string }>(null);
 
@@ -924,6 +1045,77 @@ export default function ProductsPage() {
     });
   }
 
+  async function reorderCancelledOrder(order: ShopOrder) {
+    const addedKeys: string[] = [];
+    const failedNames: string[] = [];
+    const existingBySku = new Map(cart.map((entry) => [sku(entry), entry]));
+
+    for (const item of order.items) {
+      const normalized: CartItem = {
+        productId: item.productId,
+        size: item.size,
+        condition: item.condition ?? "live",
+        quantity: item.quantity,
+      };
+      const key = sku(normalized);
+      const existing = existingBySku.get(key);
+      try {
+        if (existing) {
+          if (existing.quantity < normalized.quantity) {
+            await shopApi.setCartQuantity(normalized, normalized.quantity);
+          }
+        } else {
+          await shopApi.addCartItem(normalized);
+        }
+        addedKeys.push(key);
+      } catch {
+        failedNames.push(item.name);
+      }
+    }
+
+    const [latestCatalog, latestCart] = await Promise.all([
+      shopApi.catalog(),
+      shopApi.cart(),
+    ]);
+    setCatalog(latestCatalog);
+    setCart(latestCart);
+    setCartError("");
+
+    if (!addedKeys.length) {
+      throw new Error(
+        "Các sản phẩm trong đơn này hiện đã hết hàng hoặc ngừng kinh doanh.",
+      );
+    }
+
+    const cartKeys = new Set(latestCart.map((entry) => sku(entry)));
+    const validSelected = addedKeys.filter((key) => cartKeys.has(key));
+    setSelectedItems(new Set(validSelected));
+    setCheckoutError("");
+    setGatewayFeedback("");
+
+    if (
+      order.paymentMethod === "COD" ||
+      order.paymentMethod === "VNPAY" ||
+      order.paymentMethod === "MOMO" ||
+      (order.paymentMethod === "BANK_TRANSFER" &&
+        latestCatalog.bankTransferAvailable)
+    ) {
+      setPaymentMethod(order.paymentMethod);
+    } else {
+      setPaymentMethod("COD");
+    }
+
+    if (failedNames.length) {
+      setNotice(
+        `Đã thêm ${validSelected.length} sản phẩm vào giỏ. Một số món không đủ tồn kho: ${failedNames.join(", ")}.`,
+      );
+      navigate(cartUrl);
+    } else {
+      setNotice("");
+      navigate(checkoutUrl);
+    }
+  }
+
   async function checkout(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (
@@ -961,7 +1153,6 @@ export default function ProductsPage() {
         fromCart: true,
         requestId: request.current.id,
       });
-      setConfirmed(order);
       setOrders((current) => [
         order,
         ...current.filter((entry) => entry.id !== order.id),
@@ -970,7 +1161,6 @@ export default function ProductsPage() {
         itemsToOrder.map((item) => [sku(item), item.quantity]),
       );
       setSelectedItems(new Set());
-      navigate(ordersUrl, { replace: true });
       setCart((current) =>
         current.flatMap((item) => {
           const quantity = item.quantity - (purchased.get(sku(item)) ?? 0);
@@ -980,9 +1170,29 @@ export default function ProductsPage() {
       setAddress("");
       setQuote(null);
       setNotice("");
+      setGatewayFeedback("");
       request.current = null;
       formRef.current?.reset();
       await retryCart();
+      if (isOnlineGateway(order.paymentMethod) && !order.paidAt) {
+        const gatewayName = order.paymentMethod === "MOMO" ? "Ví MoMo" : "VNPay";
+        try {
+          const targetUrl = await createGatewayRedirectUrl(order);
+          window.location.assign(targetUrl);
+          return;
+        } catch (gatewayError) {
+          setGatewayFeedback(
+            apiError(
+              gatewayError,
+              `Đã tạo đơn ${order.code}, nhưng chưa chuyển được sang ${gatewayName}.`,
+            ),
+          );
+          navigate(ordersUrl, { replace: true });
+        }
+      } else {
+        setConfirmed(order);
+        navigate(ordersUrl, { replace: true });
+      }
     } catch (error) {
       setCheckoutError(apiError(error, "Chưa thể đặt hàng. Vui lòng thử lại."));
       if (isAxiosError(error) && error.response?.status === 409) {
@@ -1217,7 +1427,21 @@ export default function ProductsPage() {
           <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Đơn của tôi</h1>
           {confirmed && (
             <p role="status" className="rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm font-medium text-teal-900 dark:border-teal-900 dark:bg-teal-950 dark:text-teal-100">
-              Đã đặt đơn {confirmed.code} thành công.
+              {confirmed.paidAt
+                ? `Đơn hàng ${confirmed.code} đã được đặt và thanh toán thành công.`
+                : `Đã đặt đơn ${confirmed.code} thành công.`}
+            </p>
+          )}
+          {paymentResult === "success" && (
+            <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-100">
+              Thanh toán qua {paymentGateway === "momo" ? "Ví MoMo" : "VNPay"}
+              {gatewayOrderCode ? ` cho đơn hàng ${gatewayOrderCode}` : ""} đã hoàn tất.
+            </p>
+          )}
+          {(paymentResult === "failed" || gatewayFeedback) && (
+            <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-900 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-100">
+              {gatewayFeedback ||
+                `${gatewayReason || `Thanh toán qua ${paymentGateway === "momo" ? "Ví MoMo" : "VNPay"}${gatewayOrderCode ? ` cho đơn ${gatewayOrderCode}` : ""} đã bị hủy hoặc chưa thành công.`} Đơn hàng đã được hủy và hoàn lại số lượng sản phẩm vào kho.`}
             </p>
           )}
           {ordersError ? (
@@ -1232,6 +1456,7 @@ export default function ProductsPage() {
           <div className="grid gap-5">
             {orders.map((order) => (
               <OrderSummary key={order.id} order={order} products={catalog?.products}
+                onReorder={reorderCancelledOrder}
                 onChange={(updated) => setOrders((current) => current.map((entry) =>
                   entry.id === updated.id ? { ...updated, closedAt: updated.closedAt ?? entry.closedAt } : entry))} />
             ))}
