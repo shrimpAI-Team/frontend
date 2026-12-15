@@ -93,7 +93,12 @@ export interface ShrimpDetection {
 export interface ShrimpGroupResult {
   detections: ShrimpDetection[];
   unidentifiedCount: number;
+  unidentifiedBoxes?: ShrimpDetection["box"][];
 }
+
+type ShrimpAutoResult =
+  | { mode: "single"; result: ShrimpAnalysisResponse }
+  | { mode: "group"; result: ShrimpGroupResult };
 
 export interface SupportedSpecies {
   id: string;
@@ -176,15 +181,15 @@ export const shrimpApi = {
     return response.data;
   },
 
-  analyzeGroup: async (file: Blob, filename: string, signal: AbortSignal): Promise<ShrimpGroupResult> => {
+  analyzeAuto: async (file: Blob, filename: string, signal: AbortSignal): Promise<ShrimpAutoResult> => {
     const formData = new FormData();
     formData.append("file", file, filename);
-    const { data } = await api.post<ShrimpGroupResult>("/shrimp-analysis/analyze", formData, {
-      params: { mode: "group" },
+    const { data } = await api.post<ShrimpAutoResult>("/shrimp-analysis/analyze", formData, {
+      params: { mode: "auto" },
       signal,
     });
-    if (!Array.isArray(data.detections) || !Number.isInteger(data.unidentifiedCount)) {
-      throw new Error("Máy chủ chưa hỗ trợ nhận diện nhiều giống tôm.");
+    if (data?.mode !== "single" && data?.mode !== "group") {
+      throw new Error("Máy chủ chưa hỗ trợ tự động phân tích ảnh tôm.");
     }
     return data;
   },

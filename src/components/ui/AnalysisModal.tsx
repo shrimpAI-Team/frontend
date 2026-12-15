@@ -79,7 +79,6 @@ export function AnalysisModal({
   const [analysisError, setAnalysisError] = useState<string | null>(null);
   const [result, setResult] = useState<AnalysisResult | null>(null);
   const [groupResult, setGroupResult] = useState<ShrimpGroupResult | null>(null);
-  const [analysisMode, setAnalysisMode] = useState<"single" | "group">("single");
 
   const fileInputRef = useRef<HTMLInputElement>(null);
   const analysisRequest = useRef<AbortController | null>(null);
@@ -151,11 +150,10 @@ export function AnalysisModal({
     setAnalysisError(null);
   }
 
-  const runAnalysis = async (mode: "single" | "group") => {
+  const runAnalysis = async () => {
     if ((!selectedImage && !selectedFile) || analysisRequest.current) return;
     const request = new AbortController();
     analysisRequest.current = request;
-    setAnalysisMode(mode);
     setIsAnalyzing(true);
     setAnalysisError(null);
     setResult(null);
@@ -179,13 +177,13 @@ export function AnalysisModal({
 
       const uploadName =
         (fileToSend as File).name || selectedFileName || "shrimp_image.jpg";
-      if (mode === "group") {
-        const data = await shrimpApi.analyzeGroup(fileToSend, uploadName, request.signal);
-        if (!request.signal.aborted) setGroupResult(data);
+      const analysis = await shrimpApi.analyzeAuto(fileToSend, uploadName, request.signal);
+      if (request.signal.aborted) return;
+      if (analysis.mode === "group") {
+        setGroupResult(analysis.result);
         return;
       }
-      const data = await shrimpApi.analyze(fileToSend, uploadName, request.signal);
-      if (request.signal.aborted) return;
+      const data = analysis.result;
       window.dispatchEvent(new CustomEvent("shrimp:analyzed", { detail: data }));
 
       setResult({
@@ -277,7 +275,7 @@ export function AnalysisModal({
               </div>
               <button
                 type="button"
-                onClick={() => runAnalysis(analysisMode)}
+                onClick={runAnalysis}
                 className="rounded-lg bg-rose-600 px-3 py-1 font-bold text-white hover:bg-rose-700 transition cursor-pointer"
               >
                 Thử lại
@@ -396,17 +394,10 @@ export function AnalysisModal({
                   </button>
                   <button
                     type="button"
-                    onClick={() => runAnalysis("single")}
-                    className="flex-1 whitespace-nowrap rounded-xl border border-cyan-200 px-3 py-2.5 text-xs font-bold text-cyan-800 hover:bg-cyan-50 dark:border-cyan-800 dark:text-cyan-200 dark:hover:bg-cyan-950 cursor-pointer"
-                  >
-                    {t("startScanBtn")}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => runAnalysis("group")}
+                    onClick={runAnalysis}
                     className="flex-1 whitespace-nowrap rounded-xl bg-gradient-to-r from-cyan-600 to-teal-600 px-3 py-2.5 text-xs font-bold text-white shadow-md hover:from-cyan-700 hover:to-teal-700 cursor-pointer"
                   >
-                    {t("scanGroup")}
+                    {t("startScanBtn")}
                   </button>
                 </div>
               )}
