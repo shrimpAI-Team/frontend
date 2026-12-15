@@ -43,15 +43,17 @@ export type LoginResult =
   }
   | { status: "EMAIL_UNVERIFIED"; email: string; message: string };
 
+export type RegisterResult =
+  | LoginResult
+  | {
+      status: "OTP_SENT";
+      email: string;
+      message: string;
+    };
+
 export const authApi = {
   register: (b: { email: string; password: string; name?: string }) =>
-    api
-      .post<{
-        status: "OTP_SENT";
-        email: string;
-        message: string;
-      }>("/auth/register", b)
-      .then((r) => r.data),
+    api.post<RegisterResult>("/auth/register", b).then((r) => r.data),
 
   verifyEmail: (b: { email: string; code: string }) =>
     api.post<LoginResult>("/auth/verify-email", b).then((r) => r.data),

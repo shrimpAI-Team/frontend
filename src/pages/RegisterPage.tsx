@@ -7,6 +7,7 @@ import { Spinner } from "../components/ui/Spinner";
 import { OAuthButtons } from "../components/auth/OAuthButtons";
 import { authApi } from "../api/auth.api";
 import { apiError } from "../lib/api";
+import { useAuthStore } from "../store/auth.store";
 import { useI18nStore } from "../store/i18n.store";
 
 const rules = (pw: string) => [
@@ -26,6 +27,7 @@ export default function RegisterPage() {
   });
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+  const { applyResult } = useAuthStore();
   const navigate = useNavigate();
 
   const checks = useMemo(() => rules(form.password), [form.password]);
@@ -44,9 +46,14 @@ export default function RegisterPage() {
         password: form.password,
         name: form.name || undefined,
       });
-      navigate("/verify-otp", {
-        state: { email: res.email, message: res.message },
-      });
+      if (res.status === "AUTHENTICATED") {
+        applyResult(res);
+        navigate("/dashboard", { replace: true });
+      } else if (res.status === "OTP_SENT") {
+        navigate("/verify-otp", {
+          state: { email: res.email, message: res.message },
+        });
+      }
     } catch (err) {
       setError(apiError(err, "Đăng ký thất bại"));
     } finally {
