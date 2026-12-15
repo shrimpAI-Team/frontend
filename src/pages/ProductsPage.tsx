@@ -497,7 +497,6 @@ const PAYMENT_LABELS: Record<string, string> = {
   BANK_TRANSFER: "Chuyển khoản ngân hàng",
   ONLINE_PAYMENT: "Thanh toán trực tuyến",
   VNPAY: "Thanh toán VNPay",
-  MOMO: "Thanh toán Ví MoMo",
 };
 
 function isOnlineGateway(method: string) {
