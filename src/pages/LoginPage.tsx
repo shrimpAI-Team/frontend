@@ -1,5 +1,5 @@
 import { type FormEvent, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { AuthLayout } from "../components/auth/AuthLayout";
 import { Field } from "../components/ui/Field";
 import { Alert } from "../components/ui/Alert";
@@ -12,16 +12,26 @@ import { useI18nStore } from "../store/i18n.store";
 
 export default function LoginPage() {
   const [params] = useSearchParams();
+  const location = useLocation();
+  const navState = location.state as
+    | { email?: string; registeredMessage?: string }
+    | null;
   const navigate = useNavigate();
   const { applyResult, notice, setNotice } = useAuthStore();
   const { t } = useI18nStore();
 
+  const [successNotice, setSuccessNotice] = useState(
+    () => navState?.registeredMessage ?? "",
+  );
   const [error, setError] = useState(() => {
     const oauthErr = params.get("error");
     return oauthErr ? decodeURIComponent(oauthErr) : "";
   });
 
-  const [form, setForm] = useState({ email: "", password: "" });
+  const [form, setForm] = useState({
+    email: navState?.email ?? "",
+    password: "",
+  });
   const [loading, setLoading] = useState(false);
 
   const submit = async (e: FormEvent) => {
@@ -71,6 +81,11 @@ export default function LoginPage() {
       }
     >
       <form onSubmit={submit} className="space-y-3 sm:space-y-3.5" noValidate>
+        {successNotice && (
+          <Alert variant="success" onClose={() => setSuccessNotice("")}>
+            {successNotice}
+          </Alert>
+        )}
         {notice && (
           <Alert variant="warning" onClose={() => setNotice(null)}>
             {notice}

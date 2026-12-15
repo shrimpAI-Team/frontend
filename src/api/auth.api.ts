@@ -43,13 +43,11 @@ export type LoginResult =
   }
   | { status: "EMAIL_UNVERIFIED"; email: string; message: string };
 
-export type RegisterResult =
-  | LoginResult
-  | {
-      status: "OTP_SENT";
-      email: string;
-      message: string;
-    };
+export interface RegisterResult {
+  status: "OTP_SENT" | "REGISTERED";
+  email: string;
+  message: string;
+}
 
 export const authApi = {
   register: (b: { email: string; password: string; name?: string }) =>
