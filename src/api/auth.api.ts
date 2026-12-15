@@ -1,4 +1,4 @@
-import { api } from "../lib/api";
+import { api, getApiBaseUrl } from "../lib/api";
 
 export type Role = "USER" | "ADMIN";
 export type TwoFactorMethod = "NONE" | "EMAIL_OTP" | "TOTP";
@@ -115,5 +115,5 @@ export const authApi = {
       .then((r) => r.data),
 
   oauthUrl: (provider: "google" | "facebook") =>
-    `${import.meta.env.VITE_API_URL ?? "http://localhost:4000"}/auth/${provider}`,
+    `${getApiBaseUrl()}/auth/${provider}`,
 };
