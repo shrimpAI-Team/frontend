@@ -501,14 +501,11 @@ const PAYMENT_LABELS: Record<string, string> = {
 };
 
 function isOnlineGateway(method: string) {
-  return method === "VNPAY" || method === "MOMO";
+  return method === "VNPAY";
 }
 
 async function createGatewayRedirectUrl(order: ShopOrder): Promise<string> {
-  if (order.paymentMethod === "VNPAY") {
-    return (await shopApi.createVnpayUrl(order.id)).paymentUrl;
-  }
-  return (await shopApi.createMomoPayment(order.id)).payUrl;
+  return (await shopApi.createVnpayUrl(order.id)).paymentUrl;
 }
 
 function OrderSummary({
@@ -552,9 +549,8 @@ function OrderSummary({
       const targetUrl = await createGatewayRedirectUrl(order);
       window.location.assign(targetUrl);
     } catch (cause) {
-      const gatewayName = order.paymentMethod === "MOMO" ? "Ví MoMo" : "VNPay";
       setGatewayError(
-        apiError(cause, `Không thể kết nối cổng thanh toán ${gatewayName}.`),
+        apiError(cause, "Không thể kết nối cổng thanh toán VNPay."),
       );
       setRedirectingGateway(false);
     }
@@ -660,9 +656,7 @@ function OrderSummary({
           <div className="space-y-2 rounded-xl bg-amber-50 p-4 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <p className="font-medium">
-                {order.paymentMethod === "VNPAY"
-                  ? "Đơn hàng đang chờ thanh toán qua cổng VNPay."
-                  : "Đơn hàng đang chờ thanh toán qua Ví MoMo."}
+                Đơn hàng đang chờ thanh toán qua cổng VNPay.
               </p>
               <button
                 type="button"
@@ -670,11 +664,7 @@ function OrderSummary({
                 disabled={redirectingGateway}
                 onClick={() => void handlePayGateway()}
               >
-                {redirectingGateway
-                  ? `Đang chuyển sang ${order.paymentMethod === "MOMO" ? "MoMo" : "VNPay"}…`
-                  : order.paymentMethod === "MOMO"
-                    ? "Thanh toán Ví MoMo"
-                    : "Thanh toán VNPay"}
+                {redirectingGateway ? "Đang chuyển sang VNPay…" : "Thanh toán VNPay"}
               </button>
             </div>
             {gatewayError && (
@@ -758,7 +748,6 @@ export default function ProductsPage() {
   const [confirmed, setConfirmed] = useState<ShopOrder>();
   const [gatewayFeedback, setGatewayFeedback] = useState("");
   const paymentResult = params.get("paymentResult");
-  const paymentGateway = params.get("gateway");
   const gatewayOrderCode = params.get("orderCode");
   const gatewayReason = params.get("reason");
   const formRef = useRef<HTMLFormElement>(null);
@@ -1096,7 +1085,6 @@ export default function ProductsPage() {
     if (
       order.paymentMethod === "COD" ||
       order.paymentMethod === "VNPAY" ||
-      order.paymentMethod === "MOMO" ||
       (order.paymentMethod === "BANK_TRANSFER" &&
         latestCatalog.bankTransferAvailable)
     ) {
@@ -1175,7 +1163,6 @@ export default function ProductsPage() {
       formRef.current?.reset();
       await retryCart();
       if (isOnlineGateway(order.paymentMethod) && !order.paidAt) {
-        const gatewayName = order.paymentMethod === "MOMO" ? "Ví MoMo" : "VNPay";
         try {
           const targetUrl = await createGatewayRedirectUrl(order);
           window.location.assign(targetUrl);
@@ -1184,7 +1171,7 @@ export default function ProductsPage() {
           setGatewayFeedback(
             apiError(
               gatewayError,
-              `Đã tạo đơn ${order.code}, nhưng chưa chuyển được sang ${gatewayName}.`,
+              `Đã tạo đơn ${order.code}, nhưng chưa chuyển được sang VNPay.`,
             ),
           );
           navigate(ordersUrl, { replace: true });
@@ -1434,14 +1421,14 @@ export default function ProductsPage() {
           )}
           {paymentResult === "success" && (
             <p role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-100">
-              Thanh toán qua {paymentGateway === "momo" ? "Ví MoMo" : "VNPay"}
+              Thanh toán qua VNPay
               {gatewayOrderCode ? ` cho đơn hàng ${gatewayOrderCode}` : ""} đã hoàn tất.
             </p>
           )}
           {(paymentResult === "failed" || gatewayFeedback) && (
             <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm font-medium text-rose-900 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-100">
               {gatewayFeedback ||
-                `${gatewayReason || `Thanh toán qua ${paymentGateway === "momo" ? "Ví MoMo" : "VNPay"}${gatewayOrderCode ? ` cho đơn ${gatewayOrderCode}` : ""} đã bị hủy hoặc chưa thành công.`} Đơn hàng đã được hủy và hoàn lại số lượng sản phẩm vào kho.`}
+                `${gatewayReason || `Thanh toán qua VNPay${gatewayOrderCode ? ` cho đơn ${gatewayOrderCode}` : ""} đã bị hủy hoặc chưa thành công.`} Đơn hàng đã được hủy và hoàn lại số lượng sản phẩm vào kho.`}
             </p>
           )}
           {ordersError ? (

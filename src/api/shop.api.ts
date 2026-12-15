@@ -5,8 +5,7 @@ export type ShrimpCondition = "live" | "frozen";
 export type PaymentMethod =
   | "COD"
   | "BANK_TRANSFER"
-  | "VNPAY"
-  | "MOMO";
+  | "VNPAY";
 export type DeliveryResponse = "RECEIVED" | "UNABLE_TO_RECEIVE";
 
 export interface ShopProduct {
@@ -58,14 +57,6 @@ export interface VnpayPaymentUrl {
   amount: number;
 }
 
-export interface MomoPaymentSession {
-  payUrl: string;
-  qrCodeUrl: string | null;
-  qrDataUrl: string;
-  orderCode: string;
-  amount: number;
-}
-
 export interface BankTransferQr {
   orderId: string;
   code: string;
@@ -83,7 +74,6 @@ export interface ShopCatalog {
   products: ShopProduct[];
   bankTransferAvailable: boolean;
   vnpayAvailable?: boolean;
-  momoAvailable?: boolean;
   maxLiveKm: number | null;
   addressSearchEnabled?: boolean;
 }
@@ -112,8 +102,6 @@ export const shopApi = {
     (await api.get<ShopOrder>(`/shrimp-shop/orders/${encodeURIComponent(id)}`, { signal })).data,
   createVnpayUrl: async (id: string) =>
     (await api.post<VnpayPaymentUrl>(`/shrimp-shop/orders/${encodeURIComponent(id)}/vnpay-url`)).data,
-  createMomoPayment: async (id: string) =>
-    (await api.post<MomoPaymentSession>(`/shrimp-shop/orders/${encodeURIComponent(id)}/momo-create`)).data,
   bankTransferQr: async (id: string, signal?: AbortSignal) =>
     (await api.get<BankTransferQr>(`/shrimp-shop/orders/${encodeURIComponent(id)}/bank-transfer-qr`, { signal })).data,
   respondToDelivery: async (id: string, response: DeliveryResponse, reason?: string) =>

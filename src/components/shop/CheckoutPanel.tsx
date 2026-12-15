@@ -26,17 +26,6 @@ function PaymentMethodIcon({ id }: { id: PaymentMethod }) {
       </span>
     );
   }
-  if (id === "MOMO") {
-    return (
-      <span
-        aria-hidden="true"
-        className="flex size-9 shrink-0 flex-col items-center justify-center rounded-lg bg-[#A50064] text-[9px] leading-none font-extrabold text-white shadow-2xs"
-      >
-        <span>mo</span>
-        <span>mo</span>
-      </span>
-    );
-  }
   if (id === "BANK_TRANSFER") {
     return (
       <span
@@ -85,15 +74,6 @@ function getPaymentOptions(catalog?: ShopCatalog): PaymentOption[] {
       badgeClass:
         "bg-sky-50 text-sky-700 ring-1 ring-sky-200 dark:bg-sky-950/70 dark:text-sky-300 dark:ring-sky-800",
       available: catalog ? Boolean(catalog.vnpayAvailable) : true,
-    },
-    {
-      id: "MOMO",
-      title: "Thanh toán qua Ví MoMo",
-      description: "Quét mã QR hoặc thanh toán trực tiếp qua ứng dụng MoMo.",
-      badge: "MoMo",
-      badgeClass:
-        "bg-pink-50 text-pink-700 ring-1 ring-pink-200 dark:bg-pink-950/70 dark:text-pink-300 dark:ring-pink-800",
-      available: catalog ? Boolean(catalog.momoAvailable) : true,
     },
   ];
   if (catalog?.bankTransferAvailable) {
@@ -355,11 +335,9 @@ export function CheckoutPanel({
                       ? "Đang đặt hàng…"
                       : paymentMethod === "VNPAY"
                         ? "Đặt hàng & Thanh toán VNPay"
-                        : paymentMethod === "MOMO"
-                          ? "Đặt hàng & Thanh toán MoMo"
-                          : paymentMethod === "BANK_TRANSFER"
-                            ? "Đặt hàng & Xem mã VietQR"
-                            : "Xác nhận đặt hàng"}
+                        : paymentMethod === "BANK_TRANSFER"
+                          ? "Đặt hàng & Xem mã VietQR"
+                          : "Xác nhận đặt hàng"}
                   </button>
                 </>
               );
