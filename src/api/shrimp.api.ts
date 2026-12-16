@@ -91,6 +91,7 @@ export interface ShrimpDetection {
 }
 
 export interface ShrimpGroupResult {
+  id?: string;
   detections: ShrimpDetection[];
   unidentifiedCount: number;
   unidentifiedBoxes?: ShrimpDetection["box"][];
@@ -129,6 +130,7 @@ export interface ShrimpHistoryItem {
   colorAnalysis?: ColorAnalysis;
   uniformity?: UniformityMetrics;
   abnormalities?: AbnormalityMetrics;
+  groupResult?: ShrimpGroupResult | null;
   createdAt: string;
   updatedAt: string;
 }

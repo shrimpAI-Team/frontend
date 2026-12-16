@@ -6,9 +6,10 @@ import {
   type ShrimpHistoryStats,
 } from "../api/shrimp.api";
 import { useI18nStore } from "../store/i18n.store";
-import { apiError } from "../lib/api";
+import { apiError, getApiBaseUrl } from "../lib/api";
 import { Alert } from "../components/ui/Alert";
 import { Spinner } from "../components/ui/Spinner";
+import { ShrimpGroupPreview } from "../components/ui/ShrimpGroupPreview";
 import shrimpSampleImg from "../assets/shrimp_sample.jpg";
 
 interface OutletContextType {
@@ -16,6 +17,11 @@ interface OutletContextType {
 }
 
 const historyPageSizes = [10, 20, 30];
+
+function historyImageUrl(item: ShrimpHistoryItem) {
+  if (!item.imageUrl) return shrimpSampleImg;
+  return item.imageUrl.startsWith("/") ? getApiBaseUrl().replace(/\/$/, "") + item.imageUrl : item.imageUrl;
+}
 
 export default function HistoryPage() {
   const { openAnalysisModal } = useOutletContext<OutletContextType>();
@@ -155,7 +161,8 @@ export default function HistoryPage() {
       "Tên file": item.originalName || "shrimp.jpg",
       "Giống loài": item.species,
       "Tên khoa học": item.scientificName,
-      "Độ tin cậy (%)": item.confidence,
+      "Độ tin cậy (%)": item.groupResult ? null : item.confidence,
+      ...(item.groupResult && { "Kết quả ảnh nhóm": item.groupResult }),
       "Phân hạng": item.commercialGrade || "",
       "Tình trạng": item.abnormalDetected ? "Cần lưu ý" : (item.healthStatus || "Chưa đánh giá"),
       "Thời gian phân tích": item.processingTime || "",
@@ -177,7 +184,9 @@ export default function HistoryPage() {
   const handleConsultAi = (item: ShrimpHistoryItem) => {
     navigate("/chat", {
       state: {
-        initialQuery: `Tôi vừa giám định mẫu tôm giống ${item.species} (${item.scientificName}) với độ tin cậy ${item.confidence}%, tình trạng: ${item.abnormalDetected ? "Cần lưu ý bất thường" : (item.healthStatus || "Chưa đánh giá")}. Xin chuyên gia tư vấn chế độ chăm sóc và quản lý nước phù hợp cho đàn tôm này.`,
+        initialQuery: item.groupResult
+          ? `Tôi vừa phân tích ảnh nhóm tôm. Kết quả theo giống: ${item.description}. Xin tư vấn cách quản lý nước và chăm sóc khi nuôi các giống này.`
+          : `Tôi vừa giám định mẫu tôm giống ${item.species} (${item.scientificName}) với độ tin cậy ${item.confidence}%, tình trạng: ${item.abnormalDetected ? "Cần lưu ý bất thường" : (item.healthStatus || "Chưa đánh giá")}. Xin chuyên gia tư vấn chế độ chăm sóc và quản lý nước phù hợp cho đàn tôm này.`,
       },
     });
   };
@@ -475,7 +484,7 @@ export default function HistoryPage() {
                 {/* Image Container with Zoom and Badges */}
                 <div className="relative h-44 w-full rounded-2xl overflow-hidden bg-slate-950 aspect-[4/3] select-none">
                   <img
-                    src={item.imageUrl || shrimpSampleImg}
+                    src={historyImageUrl(item)}
                     alt={item.species}
                     onError={(e) => {
                       // Fallback to static sample if upload file missing
@@ -487,7 +496,7 @@ export default function HistoryPage() {
                   {/* Top-Right Confidence Badge */}
                   <div className="absolute top-2.5 right-2.5 flex items-center gap-1 rounded-full bg-slate-950/80 backdrop-blur-md px-2.5 py-1 border border-cyan-500/30 text-[10px] font-bold text-cyan-300">
                     <span className="h-1.5 w-1.5 rounded-full bg-cyan-400 animate-pulse" />
-                    <span>{item.confidence}%</span>
+                    <span>{item.groupResult ? `${t("groupLabeledCount")} ${item.groupResult.detections.length}` : `${item.confidence}%`}</span>
                   </div>
 
                   {/* Top-Left Health Status Badge */}
@@ -506,7 +515,7 @@ export default function HistoryPage() {
                   {/* Bottom Telemetry Bar */}
                   <div className="absolute bottom-2 inset-x-2 rounded-xl bg-slate-950/85 backdrop-blur-md px-3 py-1.5 border border-white/10 text-[11px] text-white flex items-center justify-end font-mono">
                     <span className="text-[10px] text-slate-400">
-                      {item.processingTime || "0.25s"}
+                      {item.processingTime || "—"}
                     </span>
                   </div>
                 </div>
@@ -522,7 +531,7 @@ export default function HistoryPage() {
                     {item.scientificName}
                   </p>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 line-clamp-1 mt-1">
-                    {item.healthStatus || item.description || "Chưa đánh giá"}
+                    {item.groupResult ? item.description : (item.healthStatus || item.description || "Chưa đánh giá")}
                   </p>
                 </div>
               </div>
@@ -575,7 +584,7 @@ export default function HistoryPage() {
                 >
                   <td className="px-5 py-3">
                     <img
-                      src={item.imageUrl || shrimpSampleImg}
+                      src={historyImageUrl(item)}
                       alt={item.species}
                       onError={(e) => {
                         (e.target as HTMLImageElement).src = shrimpSampleImg;
@@ -586,12 +595,12 @@ export default function HistoryPage() {
                   <td className="px-5 py-3">
                     <p className="font-bold text-slate-900 dark:text-white">{item.species}</p>
                     <p className="text-[11px] italic font-mono text-cyan-600 dark:text-cyan-400">
-                      {item.scientificName}
+                      {item.groupResult ? item.description : item.scientificName}
                     </p>
                   </td>
                   <td className="px-5 py-3">
                     <span className="font-extrabold text-cyan-600 dark:text-cyan-400">
-                      {item.confidence}%
+                      {item.groupResult ? "—" : `${item.confidence}%`}
                     </span>
                   </td>
                   <td className="px-5 py-3">
@@ -707,7 +716,7 @@ export default function HistoryPage() {
                     {selectedItem.species}
                   </h3>
                   <p className="text-xs italic font-mono text-cyan-600 dark:text-cyan-400">
-                    {selectedItem.scientificName}
+                    {selectedItem.groupResult ? formatDate(selectedItem.createdAt) : selectedItem.scientificName}
                   </p>
                 </div>
               </div>
@@ -722,11 +731,14 @@ export default function HistoryPage() {
 
             {/* Scrollable Body */}
             <div className="overflow-y-auto p-6 space-y-6">
+              {selectedItem.groupResult ? (
+                <ShrimpGroupPreview key={selectedItem.id} image={historyImageUrl(selectedItem)} result={selectedItem.groupResult} readOnly />
+              ) : <>
               {/* Photo & High-level Metrics */}
               <div className="grid sm:grid-cols-12 gap-6 items-center">
                 <div className="sm:col-span-5 rounded-2xl overflow-hidden bg-slate-950 border border-slate-200 dark:border-slate-800 aspect-square shadow-inner">
                   <img
-                    src={selectedItem.imageUrl || shrimpSampleImg}
+                    src={historyImageUrl(selectedItem)}
                     alt={selectedItem.species}
                     onError={(e) => {
                       (e.target as HTMLImageElement).src = shrimpSampleImg;
@@ -822,6 +834,7 @@ export default function HistoryPage() {
                   </div>
                 )}
               </div>
+              </>}
             </div>
 
             {/* Footer Buttons */}

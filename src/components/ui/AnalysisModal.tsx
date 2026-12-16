@@ -181,10 +181,11 @@ export function AnalysisModal({
       if (request.signal.aborted) return;
       if (analysis.mode === "group") {
         setGroupResult(analysis.result);
+        if (analysis.result.id) window.dispatchEvent(new CustomEvent("shrimp:analyzed", { detail: analysis.result }));
         return;
       }
       const data = analysis.result;
-      window.dispatchEvent(new CustomEvent("shrimp:analyzed", { detail: data }));
+      if (data.id) window.dispatchEvent(new CustomEvent("shrimp:analyzed", { detail: data }));
 
       setResult({
         id: data.id,
@@ -406,6 +407,7 @@ export function AnalysisModal({
 
           {selectedImage && groupResult && (
             <div className="space-y-4">
+              {!groupResult.id && <p role="status" className="text-sm text-amber-700 dark:text-amber-300">{t("groupHistorySaveFailed")}</p>}
               <ShrimpGroupPreview image={selectedImage} result={groupResult} />
               {groupShopSpecies.length > 0 && (
                 <Link

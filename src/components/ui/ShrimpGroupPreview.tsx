@@ -20,7 +20,11 @@ type Point = { x: number; y: number };
 
 const actionClass = "rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-100 dark:hover:bg-slate-800";
 
-export function ShrimpGroupPreview({ image, result }: { image: string; result: ShrimpGroupResult }) {
+export function ShrimpGroupPreview({ image, result, readOnly = false }: {
+  image: string;
+  result: ShrimpGroupResult;
+  readOnly?: boolean;
+}) {
   const { t } = useI18nStore();
   const [boxes, setBoxes] = useState<ReviewBox[]>(() => [
     ...result.detections,
@@ -118,12 +122,12 @@ export function ShrimpGroupPreview({ image, result }: { image: string; result: S
           {unidentifiedCount > 0 && ` · ${t("groupUnidentifiedCount")} ${unidentifiedCount}`}
           {!editing && selected.length > 0 && ` · ${t("groupVisibleCount")} ${selected.length}`}
         </p>
-        <button type="button" className={actionClass} onClick={() => {
+        {!readOnly && <button type="button" className={actionClass} onClick={() => {
           cancelAdd();
           setEditing(!editing);
         }}>
           {t(editing ? "groupFinishReview" : "groupReviewBoxes")}
-        </button>
+        </button>}
       </div>
 
       {counts.size > 0 && (
