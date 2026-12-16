@@ -4,7 +4,6 @@ import { AuthLayout } from "../components/auth/AuthLayout";
 import { Field } from "../components/ui/Field";
 import { Alert } from "../components/ui/Alert";
 import { Spinner } from "../components/ui/Spinner";
-import { OAuthButtons } from "../components/auth/OAuthButtons";
 import { authApi } from "../api/auth.api";
 import { apiError } from "../lib/api";
 import { useI18nStore } from "../store/i18n.store";
@@ -243,16 +242,6 @@ export default function RegisterPage() {
           <span>{loading ? "..." : t("registerBtn")}</span>
         </button>
       </form>
-
-      {/* Divider */}
-      <div className="my-3 sm:my-3.5 flex items-center gap-3 text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
-        <span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
-        {t("orSocialRegister")}
-        <span className="h-px flex-1 bg-slate-200 dark:bg-slate-800" />
-      </div>
-
-      {/* Social Login Buttons */}
-      <OAuthButtons disabled={loading} />
     </AuthLayout>
   );
 }
