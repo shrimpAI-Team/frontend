@@ -44,7 +44,7 @@ export type LoginResult =
   | { status: "EMAIL_UNVERIFIED"; email: string; message: string };
 
 export interface RegisterResult {
-  status: "OTP_SENT" | "REGISTERED";
+  status: "OTP_SENT";
   email: string;
   message: string;
 }

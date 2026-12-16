@@ -44,16 +44,13 @@ export default function RegisterPage() {
         password: form.password,
         name: form.name || undefined,
       });
-      if (res.status === "REGISTERED") {
-        navigate("/login", {
-          replace: true,
-          state: { email: res.email, registeredMessage: res.message },
-        });
-      } else {
-        navigate("/verify-otp", {
-          state: { email: res.email, message: res.message },
-        });
+      if (res.status !== "OTP_SENT") {
+        setError("Máy chủ chưa xác nhận đã gửi mã OTP. Vui lòng thử lại sau.");
+        return;
       }
+      navigate("/verify-otp", {
+        state: { email: res.email, message: res.message },
+      });
     } catch (err) {
       setError(apiError(err, "Đăng ký thất bại"));
     } finally {
