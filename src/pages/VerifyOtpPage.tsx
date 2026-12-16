@@ -6,14 +6,12 @@ import { Alert } from "../components/ui/Alert";
 import { Spinner } from "../components/ui/Spinner";
 import { authApi } from "../api/auth.api";
 import { apiError } from "../lib/api";
-import { useAuthStore } from "../store/auth.store";
 
 export default function VerifyOtpPage() {
   const { state } = useLocation() as {
     state?: { email?: string; message?: string };
   };
   const navigate = useNavigate();
-  const applyResult = useAuthStore((s) => s.applyResult);
 
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
@@ -34,11 +32,11 @@ export default function VerifyOtpPage() {
     setError("");
     setLoading(true);
     try {
-      const res = applyResult(
-        await authApi.verifyEmail({ email: state.email!, code: value }),
-      );
-      if (res.status === "AUTHENTICATED")
-        navigate("/dashboard", { replace: true });
+      const res = await authApi.verifyEmail({ email: state.email!, code: value });
+      navigate("/login", {
+        replace: true,
+        state: { email: res.email, emailVerified: true },
+      });
     } catch (err) {
       setError(apiError(err, "Xác thực thất bại"));
       setCode("");

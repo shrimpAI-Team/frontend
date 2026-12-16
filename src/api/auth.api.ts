@@ -54,7 +54,10 @@ export const authApi = {
     api.post<RegisterResult>("/auth/register", b).then((r) => r.data),
 
   verifyEmail: (b: { email: string; code: string }) =>
-    api.post<LoginResult>("/auth/verify-email", b).then((r) => r.data),
+    api.post<{ status: "EMAIL_VERIFIED"; email: string }>("/auth/verify-email", {
+      ...b,
+      verifyOnly: true,
+    }).then((r) => r.data),
 
   resendOtp: (email: string) =>
     api

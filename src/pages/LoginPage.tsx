@@ -13,10 +13,11 @@ import { useI18nStore } from "../store/i18n.store";
 export default function LoginPage() {
   const [params] = useSearchParams();
   const location = useLocation();
-  const navState = location.state as { email?: string } | null;
+  const navState = location.state as { email?: string; emailVerified?: boolean } | null;
   const navigate = useNavigate();
   const { applyResult, notice, setNotice } = useAuthStore();
   const { t } = useI18nStore();
+  const [emailVerified, setEmailVerified] = useState(navState?.emailVerified ?? false);
 
   const [error, setError] = useState(() => {
     const oauthErr = params.get("error");
@@ -76,6 +77,11 @@ export default function LoginPage() {
       }
     >
       <form onSubmit={submit} className="space-y-3 sm:space-y-3.5" noValidate>
+        {emailVerified && (
+          <Alert variant="success" onClose={() => setEmailVerified(false)}>
+            Email đã được xác thực. Vui lòng đăng nhập để tiếp tục.
+          </Alert>
+        )}
         {notice && (
           <Alert variant="warning" onClose={() => setNotice(null)}>
             {notice}
