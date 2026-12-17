@@ -1,5 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { Link } from "react-router-dom";
+import { Capacitor } from "@capacitor/core";
 import { Spinner } from "./Spinner";
 import { CameraCaptureDialog } from "./CameraCaptureDialog";
 import { ShellColorPicker } from "./ShellColorPicker";
@@ -81,6 +82,8 @@ export function AnalysisModal({
   const [groupResult, setGroupResult] = useState<ShrimpGroupResult | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
+  const useAndroidCamera = Capacitor.getPlatform() === "android";
   const analysisRequest = useRef<AbortController | null>(null);
 
   useEffect(() => () => analysisRequest.current?.abort(), []);
@@ -125,6 +128,14 @@ export function AnalysisModal({
     if (file) selectPhoto(file);
     event.target.value = "";
   };
+
+  function openCamera() {
+    if (useAndroidCamera) {
+      cameraInputRef.current?.click();
+    } else {
+      setCameraOpen(true);
+    }
+  }
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
@@ -173,6 +184,11 @@ export function AnalysisModal({
 
       if (!fileToSend) {
         throw new Error("Chưa có dữ liệu hình ảnh để phân tích.");
+      }
+
+      if (fileToSend.size > 15 * 1024 * 1024) {
+        setAnalysisError(t("scanImageTooLarge"));
+        return;
       }
 
       const uploadName =
@@ -286,13 +302,17 @@ export function AnalysisModal({
 
           <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp"
             onChange={handleFileChange} hidden />
+          {useAndroidCamera && (
+            <input ref={cameraInputRef} type="file" accept="image/*" capture="environment"
+              onChange={handleFileChange} hidden />
+          )}
           {!result && !groupResult && (
             <div className="flex rounded-xl bg-slate-100 p-1 dark:bg-slate-800/80">
               <button type="button" disabled={isAnalyzing} onClick={() => fileInputRef.current?.click()}
                 className="flex-1 cursor-pointer rounded-lg py-2 text-xs font-bold text-cyan-700 hover:bg-white disabled:cursor-not-allowed dark:text-cyan-300 dark:hover:bg-slate-700">
                 📁 {t("uploadTab")}
               </button>
-              <button type="button" disabled={isAnalyzing} onClick={() => setCameraOpen(true)}
+              <button type="button" disabled={isAnalyzing} onClick={openCamera}
                 className="flex-1 cursor-pointer rounded-lg py-2 text-xs font-bold text-cyan-700 hover:bg-white disabled:cursor-not-allowed dark:text-cyan-300 dark:hover:bg-slate-700">
                 📷 {t("cameraTab")}
               </button>
