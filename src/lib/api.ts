@@ -131,7 +131,7 @@ api.interceptors.response.use(
         if (token) return api(cfg);
 
         // Nếu refresh bị rate limit hoặc lỗi mạng tạm thời, không đá user ra ngoài
-        if (lastRefreshStatus && lastRefreshStatus !== 401 && lastRefreshStatus !== 403) {
+        if (lastRefreshStatus !== 401 && lastRefreshStatus !== 403) {
           return Promise.reject(error);
         }
       }

@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { useI18nStore } from "../../store/i18n.store";
 
-export function CameraCaptureDialog({ onCapture, onClose }: {
+type StillPhotoCamera = new (track: MediaStreamTrack) => { takePhoto: () => Promise<Blob> };
+
+export function CameraCaptureDialog({ onCapture, onClose, preferStillPhoto = false }: {
+  preferStillPhoto?: boolean;
   onCapture: (file: File) => void;
   onClose: () => void;
 }) {
@@ -37,7 +40,10 @@ export function CameraCaptureDialog({ onCapture, onClose }: {
 
     async function openCamera(constraints: MediaTrackConstraints, previousDeviceId?: string) {
       if (cancelled) return;
-      const camera = await navigator.mediaDevices.getUserMedia({ video: constraints, audio: false });
+      const video = preferStillPhoto
+        ? { width: { ideal: 1920 }, height: { ideal: 1080 }, ...constraints }
+        : constraints;
+      const camera = await navigator.mediaDevices.getUserMedia({ video, audio: false });
       if (cancelled) {
         camera.getTracks().forEach((track) => track.stop());
         return;
@@ -95,7 +101,7 @@ export function CameraCaptureDialog({ onCapture, onClose }: {
       cancelled = true;
       releaseCamera();
     };
-  }, [switchFrom]);
+  }, [switchFrom, preferStillPhoto]);
 
   function switchCamera() {
     if (!settings) return;
@@ -105,29 +111,51 @@ export function CameraCaptureDialog({ onCapture, onClose }: {
     setSwitchFrom({ ...settings });
   }
 
-  function capture() {
+  async function capture() {
     const video = videoRef.current;
     if (!video?.videoWidth || !video.videoHeight || capturing) return;
-    const canvas = document.createElement("canvas");
-    const scale = Math.min(1, 1600 / Math.max(video.videoWidth, video.videoHeight));
-    canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
-    canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
-    const context = canvas.getContext("2d");
-    if (!context) {
-      setError("Không thể chụp ảnh. Vui lòng thử lại.");
-      return;
-    }
     setCapturing(true);
-    context.drawImage(video, 0, 0, canvas.width, canvas.height);
-    canvas.toBlob((blob) => {
-      if (!dialogRef.current?.open) return;
-      if (blob) {
-        onCapture(new File([blob], `anh-chup-${Date.now()}.jpg`, { type: "image/jpeg" }));
-      } else {
-        setCapturing(false);
-        setError("Không thể lưu ảnh chụp. Vui lòng thử lại.");
+    setError("");
+
+    try {
+      let photo: Blob | undefined;
+      const StillCamera = (window as Window & { ImageCapture?: StillPhotoCamera }).ImageCapture;
+      if (preferStillPhoto && StillCamera && video.srcObject instanceof MediaStream) {
+        const track = video.srcObject.getVideoTracks()[0];
+        if (track?.readyState === "live") {
+          try {
+            const still = await new StillCamera(track).takePhoto();
+            if (still.size && /^(image\/(jpeg|png|webp))$/.test(still.type)) photo = still;
+          } catch {
+            // Some WebViews only expose frames from the preview stream.
+          }
+        }
       }
-    }, "image/jpeg", 0.9);
+
+      if (!dialogRef.current?.open) return;
+      if (!photo) {
+        const canvas = document.createElement("canvas");
+        const maxSide = preferStillPhoto ? 2400 : 1600;
+        const scale = Math.min(1, maxSide / Math.max(video.videoWidth, video.videoHeight));
+        canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+        canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+        const context = canvas.getContext("2d");
+        if (!context) throw new Error("Canvas unavailable");
+        context.drawImage(video, 0, 0, canvas.width, canvas.height);
+        photo = await new Promise<Blob | undefined>((resolve) => {
+          canvas.toBlob((blob) => resolve(blob ?? undefined), "image/jpeg", preferStillPhoto ? 0.96 : 0.9);
+        });
+      }
+
+      if (!dialogRef.current?.open) return;
+      if (!photo) throw new Error("Photo unavailable");
+      const extension = photo.type === "image/jpeg" ? "jpg" : photo.type.split("/")[1];
+      onCapture(new File([photo], "anh-chup-" + Date.now() + "." + extension, { type: photo.type }));
+    } catch {
+      if (dialogRef.current?.open) setError("Không thể lưu ảnh chụp. Vui lòng thử lại.");
+    } finally {
+      if (dialogRef.current?.open) setCapturing(false);
+    }
   }
 
   return (
