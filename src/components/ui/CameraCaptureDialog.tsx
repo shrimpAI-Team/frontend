@@ -3,6 +3,20 @@ import { useI18nStore } from "../../store/i18n.store";
 
 type StillPhotoCamera = new (track: MediaStreamTrack) => { takePhoto: () => Promise<Blob> };
 
+function encodeCameraPhoto(
+  image: CanvasImageSource, width: number, height: number, maxSide: number, quality: number,
+): Promise<Blob | null> {
+  const canvas = document.createElement("canvas");
+  const scale = Math.min(1, maxSide / Math.max(width, height));
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
+  const context = canvas.getContext("2d");
+  if (!context) return Promise.resolve(null);
+  context.imageSmoothingQuality = "high";
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", quality));
+}
+
 export function CameraCaptureDialog({ onCapture, onClose, preferStillPhoto = false }: {
   preferStillPhoto?: boolean;
   onCapture: (file: File) => void;
@@ -118,14 +132,25 @@ export function CameraCaptureDialog({ onCapture, onClose, preferStillPhoto = fal
     setError("");
 
     try {
-      let photo: Blob | undefined;
+      const maxSide = preferStillPhoto ? 2400 : 1600;
+      const quality = preferStillPhoto ? 0.96 : 0.9;
+      let photo: Blob | null = null;
       const StillCamera = (window as Window & { ImageCapture?: StillPhotoCamera }).ImageCapture;
       if (preferStillPhoto && StillCamera && video.srcObject instanceof MediaStream) {
         const track = video.srcObject.getVideoTracks()[0];
         if (track?.readyState === "live") {
           try {
             const still = await new StillCamera(track).takePhoto();
-            if (still.size && /^(image\/(jpeg|png|webp))$/.test(still.type)) photo = still;
+            if (still.size && dialogRef.current?.open) {
+              const bitmap = await createImageBitmap(still, { imageOrientation: "from-image" });
+              try {
+                if (dialogRef.current?.open) {
+                  photo = await encodeCameraPhoto(bitmap, bitmap.width, bitmap.height, maxSide, quality);
+                }
+              } finally {
+                bitmap.close();
+              }
+            }
           } catch {
             // Some WebViews only expose frames from the preview stream.
           }
@@ -134,23 +159,12 @@ export function CameraCaptureDialog({ onCapture, onClose, preferStillPhoto = fal
 
       if (!dialogRef.current?.open) return;
       if (!photo) {
-        const canvas = document.createElement("canvas");
-        const maxSide = preferStillPhoto ? 2400 : 1600;
-        const scale = Math.min(1, maxSide / Math.max(video.videoWidth, video.videoHeight));
-        canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
-        canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
-        const context = canvas.getContext("2d");
-        if (!context) throw new Error("Canvas unavailable");
-        context.drawImage(video, 0, 0, canvas.width, canvas.height);
-        photo = await new Promise<Blob | undefined>((resolve) => {
-          canvas.toBlob((blob) => resolve(blob ?? undefined), "image/jpeg", preferStillPhoto ? 0.96 : 0.9);
-        });
+        photo = await encodeCameraPhoto(video, video.videoWidth, video.videoHeight, maxSide, quality);
       }
 
       if (!dialogRef.current?.open) return;
       if (!photo) throw new Error("Photo unavailable");
-      const extension = photo.type === "image/jpeg" ? "jpg" : photo.type.split("/")[1];
-      onCapture(new File([photo], "anh-chup-" + Date.now() + "." + extension, { type: photo.type }));
+      onCapture(new File([photo], "anh-chup-" + Date.now() + ".jpg", { type: "image/jpeg" }));
     } catch {
       if (dialogRef.current?.open) setError("Không thể lưu ảnh chụp. Vui lòng thử lại.");
     } finally {
