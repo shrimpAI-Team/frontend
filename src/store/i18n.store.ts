@@ -126,6 +126,9 @@ export const translations = {
     saveHistory: "Đã lưu vào lịch sử",
     capturePhoto: "Chụp ảnh này",
     switchCamera: "Đổi Camera",
+    switchToRearCamera: "Chuyển sang camera sau",
+    switchToFrontCamera: "Chuyển sang camera trước",
+    cameraSwitchUnavailable: "Không đổi được camera. Bạn vẫn có thể chụp bằng camera hiện tại.",
     cameraPermissionErr:
       "Không thể truy cập camera. Vui lòng cấp quyền máy ảnh trên trình duyệt.",
 
@@ -481,6 +484,9 @@ export const translations = {
     saveHistory: "Saved to History",
     capturePhoto: "Capture Photo",
     switchCamera: "Switch Camera",
+    switchToRearCamera: "Switch to rear camera",
+    switchToFrontCamera: "Switch to front camera",
+    cameraSwitchUnavailable: "Could not switch cameras. You can still take a photo with the current camera.",
     cameraPermissionErr:
       "Unable to access camera. Please allow camera permissions in your browser.",
 
